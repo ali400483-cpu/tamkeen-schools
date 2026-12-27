@@ -1240,6 +1240,8 @@ function dutyDrawSeparate1662(x,d,layout){
   function renderAdmin(docs,rec,sm,roster,n){
    area.append(el('h2','إدارة التكاليف الإلكترونية'));metrics(area,[['الوثائق',docs.filter(d=>d.status!=='cancelled').length,''],['المنشورة',docs.filter(d=>d.status==='published').length,'good'],['المسودات',docs.filter(d=>d.status==='draft').length,'wait'],['التوقيعات المسجلة',sm.size,'']]);
    uploadForm(area);
+   const bulk=el('details',undefined,'tsd-card'),bulkHost=el('div');bulk.append(el('summary','الإرسال الجماعي — معاينة المطابقة'),bulkHost);area.append(bulk);
+   let batchLoaded=false;bulk.addEventListener('toggle',async()=>{if(!bulk.open||batchLoaded||!live(n))return;batchLoaded=true;bulkHost.replaceChildren(el('p','جارٍ تحميل المعاينة…'));try{const mod=await import('./tamkeen-duty-batch.mjs');if(!live(n)||!bulkHost.isConnected)return;bulkHost.replaceChildren();mod.mountBatchPreview(bulkHost,{loadRoster:()=>call('ts_duty_batch_roster'),loadPdfjs:async()=>{const lib=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';return lib}})}catch(e){if(bulkHost.isConnected)bulkHost.replaceChildren(el('p','تعذر تحميل المعاينة: '+(e.message||e)));batchLoaded=false;}});
    const filters=el('div',undefined,'tsd-fields'),search=el('input'),filter=el('select'),list=el('div');search.placeholder='ابحث بعنوان الوثيقة';
    for(const [v,l] of [['active','التكليفات النشطة'],['','جميع الوثائق'],['draft','المسودات'],['published','المنشورة'],['archived','المؤرشفة'],['cancelled','الملغاة']])filter.append(option(v,l));filter.value='active';
    field(filters,'بحث',search);field(filters,'الحالة',filter);area.append(filters,list);
