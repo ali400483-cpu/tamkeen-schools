@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {deflateRawSync} from 'node:zlib';
+import {extractIdentity,normalizeEmployeeNumber,planMatches,collectPdfFiles,LIMITS} from '../tamkeen-duty-batch.mjs';
+function crc32(bytes){let crc=-1;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^-1)>>>0;}
+function fixtureZip(name,entries){const locals=[],central=[];let offset=0;
+ for(const [filename,content] of entries){const n=Buffer.from(filename),data=Buffer.from(content),compressed=deflateRawSync(data),crc=crc32(data),lh=Buffer.alloc(30),ch=Buffer.alloc(46);
+  lh.writeUInt32LE(0x04034b50,0);lh.writeUInt16LE(20,4);lh.writeUInt16LE(0x800,6);lh.writeUInt16LE(8,8);lh.writeUInt32LE(crc,14);lh.writeUInt32LE(compressed.length,18);lh.writeUInt32LE(data.length,22);lh.writeUInt16LE(n.length,26);
+  ch.writeUInt32LE(0x02014b50,0);ch.writeUInt16LE(20,4);ch.writeUInt16LE(20,6);ch.writeUInt16LE(0x800,8);ch.writeUInt16LE(8,10);ch.writeUInt32LE(crc,16);ch.writeUInt32LE(compressed.length,20);ch.writeUInt32LE(data.length,24);ch.writeUInt16LE(n.length,28);ch.writeUInt32LE(offset,42);
+  const local=Buffer.concat([lh,n,compressed]);locals.push(local);central.push(Buffer.concat([ch,n]));offset+=local.length;
+ }const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);return new File([...locals,directory,end],name);
+}
+const f=async name=>fixtureZip(name, name==='sample.zip'?[['test-one.pdf','%PDF-1.7 synthetic'],['nested/test-two.pdf','%PDF-1.7 synthetic two']]:name==='traversal.zip'?[['../unsafe.pdf','%PDF-1.7 synthetic']]:[['a/test.pdf','%PDF-1.7 synthetic'],['b/test.pdf','%PDF-1.7 synthetic']]);
+const roster=[{member_id:'a',full_name:'موظف افتراضي أول',employee_number:'0123'},{member_id:'b',full_name:'موظف افتراضي ثاني',employee_number:'0124'}];
+assert.equal(normalizeEmployeeNumber('٠١٢٣'),'0123');
+const exact=extractIdentity(['الاسم: موظف افتراضي أول الرقم الوظيفي: ٠١٢٣']);
+assert.deepEqual(exact,{employeeNumber:'0123',name:'موظف افتراضي أول',conflict:false});
+assert.equal(extractIdentity(['الهوية: 0123456789']).employeeNumber,'');
+const make=(docId,identity,sha256)=>({docId,fileName:docId+'.pdf',identity,sha256});
+assert.equal(planMatches([make('1',exact)],roster)[0].status,'exact');
+assert.equal(planMatches([make('1',{name:'موظف افتراضي أول'})],roster)[0].status,'review');
+assert.equal(planMatches([make('1',{name:'موظف افتراضي ثاني',employeeNumber:'0123'})],roster)[0].status,'blocked');
+assert.equal(planMatches([make('1',{...exact,employeeNumber:'9999'})],roster)[0].status,'blocked');
+assert(planMatches([make('1',exact,'same'),make('2',exact,'same')],roster).every(r=>r.status==='blocked'));
+assert.equal(planMatches([make('1',exact)],[...roster,{member_id:'c',full_name:'موظف افتراضي ثالث',employee_number:'0123'}])[0].status,'blocked');
+const single=new File(['%PDF-1.7\nsynthetic'],'single.pdf');
+assert.equal((await collectPdfFiles([single])).length,1);
+assert.equal((await collectPdfFiles([single,new File(['%PDF-1.7\nsynthetic2'],'second.pdf')])).length,2);
+const zip=await f('sample.zip');
+assert.equal((await collectPdfFiles([zip])).length,2);
+assert.equal((await collectPdfFiles([zip,single])).length,3);
+await assert.rejects(()=>f('traversal.zip').then(x=>collectPdfFiles([x])),/مسار غير آمن/);
+await assert.rejects(()=>f('duplicate.zip').then(x=>collectPdfFiles([x])),/مكررة/);
+await assert.rejects(()=>collectPdfFiles([zip],{...LIMITS,maxFiles:1}),/يتجاوز/);
+console.log('PASS: single/multiple PDF, ZIP, mixed input, identity match, ambiguity, duplicates, path validation and limits');
