@@ -1255,7 +1255,7 @@ function dutyDrawSeparate1662(x,d,layout){
   function uploadForm(parent){
    const card=el('article',undefined,'tsd-card'),title=el('input'),ack=el('textarea'),file=el('input'),placement=el('select'),visualHost=el('div'),advanced=el('div'),raw=el('textarea'),preview=el('a');
    card.append(el('h3','إضافة وثيقة جديدة'));title.maxLength=180;title.placeholder='عنوان الوثيقة';ack.maxLength=400;ack.value='أقر بأنني اطلعت على الوثيقة.';file.type='file';file.accept='application/pdf,.pdf';
-   placement.append(option('separate','صفحة إقرار وتوقيع مستقلة (موصى بها)'),option('visual','تحديد خانات التوقيع بصريًا داخل الوثيقة'),option('manual','إحداثيات جاهزة (متقدم)'));
+   placement.append(option('visual','تحديد خانات التوقيع بصريًا داخل الوثيقة (افتراضي)'),option('separate','صفحة إقرار وتوقيع مستقلة'),option('manual','إحداثيات جاهزة (متقدم)'));placement.value='visual';
    raw.value=JSON.stringify({page:1,width:595,height:842,name:[380,650,170,45],signature:[210,650,165,45],date:[40,650,150,45]},null,2);raw.dir='ltr';
    const fields=el('div',undefined,'tsd-fields');field(fields,'عنوان الوثيقة',title);field(fields,'الملف (PDF حتى 10 MB)',file);field(fields,'موضع التوقيع',placement);field(fields,'نص الإقرار',ack);card.append(fields);
    preview.textContent='معاينة الملف المحدد';preview.target='_blank';preview.rel='noopener noreferrer';preview.hidden=true;let url;
