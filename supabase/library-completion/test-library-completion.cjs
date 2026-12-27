@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const vm=require('node:vm');
-const api=require('./tamkeen-library-completion.js');
+const api=require(fs.existsSync(__dirname+'/tamkeen-library-completion.js')?'./tamkeen-library-completion.js':'../../tamkeen-library-completion.js');
 const fixture=[{academic_year:'1448',semester:2,department_code:'national',stage:'primary',grade_number:4,subject_name:'رياضيات',is_lesson:true,book_verified:1,curriculum_catalog:1,curriculum_verified:0,specification_verified:0},{academic_year:'1448',semester:2,department_code:'national',stage:'primary',grade_number:4,subject_name:'النشاط',is_lesson:false,book_verified:0},{academic_year:'1448',semester:2,department_code:'international',stage:'primary',grade_number:4,subject_name:'Math',is_lesson:true,book_verified:0}];
 assert.equal(api.summarize(fixture).total,3);
 assert.equal(api.summarize(fixture).nonLesson,1);
