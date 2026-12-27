@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {validateTemplateLayout,validateTemplatePage,planMatches} from "../tamkeen-duty-batch.mjs";
+const t={page:1,page_count:1,width:595,height:842,rotation:0,signature:[380,650,100,30],stamp:[50,650,90,40]};
+assert(validateTemplateLayout(t));
+assert(!validateTemplateLayout({...t,stamp:[390,655,100,40]}));
+assert(!validateTemplateLayout({...t,stamp:[590,650,90,40]}));
+assert(!validateTemplateLayout({...t,page_count:0}));
+assert(!validateTemplateLayout({...t,rotation:45}));
+assert(validateTemplatePage(t,{page:1,page_count:1,width:595,height:842,rotation:0}));
+assert(!validateTemplatePage(t,{page:1,page_count:2,width:595,height:842,rotation:0}));
+assert(!validateTemplatePage(t,{page:1,page_count:1,width:595,height:842,rotation:90}));
+assert.equal(planMatches([{docId:'a',fileName:'a.pdf',identity:{employeeNumber:'123',name:'موظف افتراضي'},templateFit:false}],[{member_id:'1',full_name:'موظف افتراضي',employee_number:'123'}])[0].status,'blocked');
+console.log("PASS: synthetic template geometry, overlap, page count, rotation, mismatch blocked");
