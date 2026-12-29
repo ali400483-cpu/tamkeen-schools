@@ -115,4 +115,58 @@ returns jsonb language sql stable security invoker set search_path to '' as $$
 $$;
 revoke all on function public.tl_ops_cover_plan_selected_v2(uuid,uuid,uuid,text,uuid,date,text,time,time) from public,anon,authenticated;
 grant execute on function public.tl_ops_cover_plan_selected_v2(uuid,uuid,uuid,text,uuid,date,text,time,time) to service_role;
+
+-- Explicit receipt signature is separate from historic acknowledgements.
+CREATE TABLE IF NOT EXISTS tl.cover_receipt_signatures_v2 (
+ assignment_id uuid PRIMARY KEY REFERENCES tl.substitution_assignments(id),
+ signer_staff_id uuid NOT NULL REFERENCES tl.staff(id),
+ signed_by_external_user_id uuid NOT NULL,
+ platform_id uuid NOT NULL,
+ signed_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE tl.cover_receipt_signatures_v2 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON tl.cover_receipt_signatures_v2 FROM public,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.tl_ops_sign_cover_v2(p_platform_id uuid,p_source_school_id uuid,p_external_user_id uuid,p_role text,p_assignment_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+DECLARE v_school uuid; v_self uuid; v_signed timestamptz;
+BEGIN
+ IF p_role IS DISTINCT FROM 'teacher' THEN RAISE EXCEPTION 'OPS_DENIED'; END IF;
+ SELECT school_id,staff_id INTO STRICT v_school,v_self FROM tl.ops_scope(p_platform_id,p_source_school_id,p_external_user_id,p_role);
+ PERFORM tl.ops_lock_school(v_school);
+ PERFORM 1 FROM tl.substitution_assignments sa
+ JOIN tl.absence_affected_sessions af ON af.id=sa.affected_session_id
+ JOIN tl.staff_absence_requests ar ON ar.id=af.absence_id
+ JOIN tl.terms t ON t.id=ar.term_id
+ WHERE sa.id=p_assignment_id AND sa.substitute_staff_id=v_self AND t.school_id=v_school AND sa.status='approved' FOR UPDATE OF sa;
+ IF NOT FOUND THEN RAISE EXCEPTION 'OPS_REQUEST_DENIED'; END IF;
+ PERFORM public.tl_ops_ack_cover(p_platform_id,p_source_school_id,p_external_user_id,p_role,p_assignment_id);
+ INSERT INTO tl.cover_receipt_signatures_v2(assignment_id,signer_staff_id,signed_by_external_user_id,platform_id)
+ VALUES(p_assignment_id,v_self,p_external_user_id,p_platform_id) ON CONFLICT(assignment_id) DO NOTHING;
+ SELECT signed_at INTO STRICT v_signed FROM tl.cover_receipt_signatures_v2 WHERE assignment_id=p_assignment_id AND signer_staff_id=v_self;
+ RETURN jsonb_build_object('assignment_id',p_assignment_id,'signed_at',v_signed);
+END;
+$;
+REVOKE ALL ON FUNCTION public.tl_ops_sign_cover_v2(uuid,uuid,uuid,text,uuid) FROM public,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.tl_ops_sign_cover_v2(uuid,uuid,uuid,text,uuid) TO service_role;
+
+-- Reuse the existing scoped day API; return signatures only for assignments it already authorizes.
+CREATE OR REPLACE FUNCTION public.tl_ops_day_selected_v2(p_platform_id uuid,p_source_school_id uuid,p_external_user_id uuid,p_role text,p_date date)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $
+DECLARE v_day jsonb; v_signatures jsonb;
+BEGIN
+ v_day:=public.tl_ops_day(p_platform_id,p_source_school_id,p_external_user_id,p_role,p_date);
+ SELECT coalesce(jsonb_object_agg(s.assignment_id::text,to_jsonb(s.signed_at)),'{}'::jsonb) INTO v_signatures
+ FROM tl.cover_receipt_signatures_v2 s
+ WHERE s.assignment_id IN (
+  SELECT (a->>'id')::uuid FROM jsonb_array_elements(coalesce(v_day->'assignments','[]'::jsonb)) a WHERE a->>'id' IS NOT NULL
+  UNION
+  SELECT (af->'assignment'->>'id')::uuid FROM jsonb_array_elements(coalesce(v_day->'requests','[]'::jsonb)) r
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(r->'affected','[]'::jsonb)) af WHERE af->'assignment'->>'id' IS NOT NULL
+ );
+ RETURN v_day || jsonb_build_object('coverage_signing_ready',true,'coverage_signatures',v_signatures);
+END;
+$;
+REVOKE ALL ON FUNCTION public.tl_ops_day_selected_v2(uuid,uuid,uuid,text,date) FROM public,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.tl_ops_day_selected_v2(uuid,uuid,uuid,text,date) TO service_role;
+
 commit;

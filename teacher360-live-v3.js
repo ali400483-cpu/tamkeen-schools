@@ -111,6 +111,8 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
  const choice=(select,value,label)=>{const o=el('option',label);o.value=value;select.append(o);};
  const section=(title)=>{const s=el('div');s.className='tsops27-section';s.append(el('h3',title));return s;};
  const pill=(state,text)=>{const x=el('span',text||states[state]||state);x.className='tsops27-pill tsops27-'+state;return x;};
+ const receiptDate=a=>{const value=data?.coverage_signatures?.[a?.id];if(typeof value!=='string')return '';const d=new Date(value);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('ar-SA',{calendar:'gregory',timeZone:'Asia/Riyadh',dateStyle:'medium',timeStyle:'short'}).format(d):'';};
+ const receiptCell=a=>{const td=el('td');const signed=receiptDate(a);if(signed){td.append(pill('approved','تم توقيع الاستلام'),el('small',signed));}else if(a?.acknowledged_at){td.append(pill('pending','اطلاع سابق — لم يوقّع'));}else if(a){td.append(pill('pending',data.coverage_signing_ready?'بانتظار التوقيع':'بانتظار الاطلاع'));}else td.append(el('span','—'));return td;};
  const periodText=s=>['الحصة '+(s.period_no??'—'),s.subject||'',Array.isArray(s.classrooms)?s.classrooms.join('، '):'',s.lesson_start&&s.lesson_end?String(s.lesson_start).slice(0,5)+' – '+String(s.lesson_end).slice(0,5):''].filter(Boolean).join(' · ');
  function renderInbox(notices=[]){
   if(!inboxHost||!inboxHost.isConnected)return;inboxHost.replaceChildren();
@@ -283,6 +285,29 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
    }
    if(r.status==='approved'){
     const a=r.affected||[];const covered=a.filter(x=>x.status==='covered').length;card.append(el('p','الحصص المتأثرة: '+a.length+' · المؤمّنة: '+covered+' · غير المؤمّنة: '+(a.length-covered)));
+    if(admin&&a.length){
+     const wrap=el('div');wrap.style.cssText='overflow-x:auto;max-width:100%;min-width:0';
+     const table=el('table');table.className='tl-cover-register-v2';table.style.cssText='width:100%;min-width:540px;border-collapse:collapse';
+     const head=el('thead'),hr=el('tr');for(const title of ['الحصة','الصف','المادة','المعلم المؤمّن','التوقيع']){const th=el('th',title);th.scope='col';th.style.cssText='background:var(--primary,#254f54);color:white;padding:9px';hr.append(th);}head.append(hr);table.append(head);
+     const tbody=el('tbody');
+     for(const af of a){
+      const snap=af.snapshot||{},assignment=af.assignment,tr=el('tr'),period=el('td',String(snap.period_no??'—'));
+      if(snap.lesson_start&&snap.lesson_end)period.append(el('small',String(snap.lesson_start).slice(0,5)+' – '+String(snap.lesson_end).slice(0,5)));
+      const teacherCell=el('td');
+      if(assignment){teacherCell.append(el('strong',assignment.teacher||'—'),el('small',assignment.coverage_type==='teaching'?'تدريس':'إشراف'));}
+      else teacherCell.append(pill(af.status,af.status==='cancelled'?'ملغاة':'غير مؤمّنة'));
+      if(af.needs_review)teacherCell.append(pill('pending','تغير الجدول — يحتاج مراجعة'));
+      if(!af.needs_review&&assignment?.status!=='completed'&&af.status!=='cancelled'){
+       if((af.candidates||[]).length){const sel=el('select');sel.setAttribute('aria-label','البديل للحصة '+(snap.period_no??''));choice(sel,'','اختر من البدلاء المتاحين');for(const c of af.candidates)choice(sel,c.staff_id,c.teacher+' — نصاب '+c.weekly_lessons+'، انتظار '+c.substitution_count);sel.style.cssText='width:100%;min-width:155px';
+        const set=action(assignment?'تغيير البديل':'تعيين بديل',()=>{if(!sel.value){status.textContent='اختر البديل أولًا.';return;}if(window.confirm('اعتماد البديل المحدد للحصة؟'))mutate({action:'assign',affected_id:af.id,substitute_staff_id:sel.value,expected_assignment_id:assignment?.id||null},'تم اعتماد البديل وإضافة إشعاره.');});teacherCell.append(sel,set);
+       }else if(!assignment&&af.status==='pending')teacherCell.append(el('small','لا يوجد بديل مستوفٍ للشروط حاليًا.'));
+      }
+      tr.append(period,el('td',Array.isArray(snap.classrooms)?snap.classrooms.join('، '):'—'),el('td',snap.subject||'—'),teacherCell,receiptCell(assignment));
+      for(const cell of tr.children){cell.style.cssText='padding:9px;border-bottom:1px solid #dce5e3;vertical-align:middle;overflow-wrap:anywhere';for(const small of cell.querySelectorAll('small'))small.style.display='block';}
+      tbody.append(tr);
+     }
+     table.append(tbody);wrap.append(table);card.append(wrap);
+    }else{
     for(const af of a){
      const box=el('div');box.className='tsops27-affected';box.append(el('strong',periodText(af.snapshot||{})),pill(af.status,af.status==='pending'?'غير مؤمّنة':null));
      if(af.needs_review)box.append(pill('pending','تغير الجدول بعد الموافقة — يحتاج مراجعة الإدارة'));
@@ -294,6 +319,7 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
      }
      card.append(box);
     }
+    }
    }
    if(admin&&r.status==='approved'){
     const short=el('article');short.className='tsops27-card';short.append(el('strong',r.teacher+' — '+(typeNames[r.type]||r.type)),pill(r.status),go('عرض حصص الانتظار',waiting));requests.append(short);waiting.append(card);
@@ -303,7 +329,8 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
   if(teacher){
    if(!(data.assignments||[]).length)waiting.append(el('p','لا توجد تكليفات انتظار لحسابك في هذا التاريخ. تظهر التكليفات المسندة من الإدارة هنا مع تأكيد الاطلاع.'));
    for(const a of data.assignments||[]){const card=el('article');card.className='tsops27-card';card.append(el('strong',periodText(a.snapshot||{})),pill(a.status,a.status==='cancelled'?'تكليف مُلغى':a.status==='completed'?'مكتمل':a.acknowledged_at?'تم الاطلاع':'تكليف انتظار'));
-    if(a.status==='approved'){card.append(el('p',a.coverage_type==='teaching'?'نوع التغطية: تدريس':'نوع التغطية: إشراف'));if(!a.acknowledged_at)card.append(action('تأكيد الاطلاع على التكليف',()=>mutate({action:'ack',assignment_id:a.id},'تم تأكيد الاطلاع على التكليف.')));}
+    if(a.status==='approved'){card.append(el('p',a.coverage_type==='teaching'?'نوع التغطية: تدريس':'نوع التغطية: إشراف'));if(data.coverage_signing_ready){if(!receiptDate(a))card.append(action('توقيع استلام التكليف',()=>{if(window.confirm('أقرّ باستلام هذا التكليف من حسابي؛ سيُحفظ وقت التوقيع دون تغيير التكليف.'))mutate({action:'sign_cover',assignment_id:a.id},'تم توقيع استلام التكليف.');}));}else if(!a.acknowledged_at)card.append(action('تأكيد الاطلاع على التكليف',()=>mutate({action:'ack',assignment_id:a.id},'تم تأكيد الاطلاع على التكليف.')));}
+    if(receiptDate(a))card.append(pill('approved','تم توقيع الاستلام'),el('small',receiptDate(a)));
     waiting.append(card);
    }
   }

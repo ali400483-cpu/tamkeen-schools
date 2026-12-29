@@ -9,7 +9,7 @@ fixture="""const el=(tag,label)=>{const e=document.createElement(tag);if(label!=
 const button=(label,fn)=>{const b=el('button',label);b.type='button';b.addEventListener('click',fn);return b};
 const today='2026-12-29';const nextSchoolDate=()=>today;
 const db={auth:{getSession:async()=>({data:{session:{access_token:'synthetic-only'}}})}};
-window.profiles=[{effective_from:'2026-12-01'}];window.manual=true;window.failCover=false;window.calls=[];window.failSave=false;window.role='admin';
+window.profiles=[{effective_from:'2026-12-01'}];window.manual=true;window.register=false;window.signed=false;window.failCover=false;window.calls=[];window.failSave=false;window.role='admin';
 window.fetch=async(url,opt)=>{
  const q=JSON.parse(opt.body);calls.push(q);
  let data;
@@ -32,9 +32,15 @@ window.fetch=async(url,opt)=>{
   }else if(q.action==='direct_cover_selected'){
    if(failCover)return {ok:false,json:async()=>({ok:false,error:'OPS_SUBSTITUTE_UNAVAILABLE'})};
    data={covered:2,uncovered:1};
+  }else if(q.action==='sign_cover'){
+   if(role!=='teacher'||q.assignment_id!=='assignment1')throw Error('unauthorized synthetic signing');signed=true;data={signed_at:'2026-12-29T07:30:00Z'};
   }else{
   if(q.action!=='day')throw Error('No real cover actions permitted in this regression');
-  const date=q.date||today;data={today,date,role,term:{start_date:'2026-08-01',end_date:'2027-01-16'},instruction_day:true,timing_ready:profiles.some(x=>x.effective_from<=date),teachers:[{id:'t1',name:'معلم تجريبي'}],requests:[],assignments:[],pending_dates:[],assignment_dates:[]};
+  const date=q.date||today;data={today,date,role,term:{start_date:'2026-08-01',end_date:'2027-01-16'},instruction_day:true,timing_ready:profiles.some(x=>x.effective_from<=date),teachers:[{id:'t1',name:'معلم تجريبي'}],requests:[],assignments:[],pending_dates:[],assignment_dates:[],coverage_signing_ready:register,coverage_signatures:signed?{assignment1:'2026-12-29T07:30:00Z'}:{}};
+  if(register){const snap={period_no:4,subject:'رياضيات',classrooms:['فصل تجريبي']},assignment={id:'assignment1',teacher:'بديل ثان',status:'approved',coverage_type:'teaching',acknowledged_at:'2026-12-29T06:00:00Z'};
+   if(role==='admin')data.requests=[{id:'r1',status:'approved',teacher:'معلم تجريبي',type:'absence',date,affected:[{id:'af1',snapshot:snap,status:'covered',assignment,candidates:[]}]}];
+   else data.assignments=[{...assignment,snapshot:snap}];
+  }
   }
  }
  return {ok:true,json:async()=>({ok:true,source_school_id:'school-test',data})};
@@ -90,6 +96,20 @@ with sync_playwright() as p:
         expect(direct).to_be_enabled()
         page.evaluate("role='teacher'; start()")
         expect(direct).to_have_count(0)
+        page.evaluate("register=true; role='admin'; start()")
+        register=page.locator(".tl-cover-register-v2")
+        expect(register).to_be_visible()
+        assert register.locator("th").all_text_contents()==["الحصة","الصف","المادة","المعلم المؤمّن","التوقيع"]
+        expect(register).to_contain_text("اطلاع سابق — لم يوقّع")
+        page.evaluate("role='teacher'; start()")
+        sign=page.get_by_role("button",name="توقيع استلام التكليف",exact=True)
+        expect(sign).to_be_visible()
+        sign.click()
+        expect(page.get_by_text("تم توقيع استلام التكليف.",exact=True)).to_be_visible()
+        expect(sign).to_have_count(0)
+        assert page.evaluate("calls.filter(c=>c.action==='sign_cover').length")==1
+        page.evaluate("role='admin'; start()")
+        expect(register).to_contain_text("تم توقيع الاستلام")
         assert not errors, (filename,errors)
         page.close()
     browser.close()
