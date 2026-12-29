@@ -1,0 +1,28 @@
+name: Smart coverage database regression
+on:
+  pull_request:
+    paths:
+      - 'backend-review/**'
+      - 'tests/coverage-db-*.sql'
+      - '.github/workflows/coverage-db-regression.yml'
+jobs:
+  isolated-sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic_only
+          POSTGRES_DB: coverage_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d coverage_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test synthetic school operations on disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          cat tests/coverage-db-fixture.sql backend-review/selected-coverage-v2.review.sql tests/coverage-db-regression.sql | docker exec -i ${{ job.services.postgres.id }} psql -X --set=ON_ERROR_STOP=1 -U postgres -d coverage_fixture
