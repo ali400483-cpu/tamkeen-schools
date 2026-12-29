@@ -17,6 +17,49 @@ function mount(root,db,options={}){
   const sourceName="مدارس ابن رشد ثنائية اللغة – جازان";
   let school=null,serial=0;
   async function rpc(service,payload){const {data,error}=await db.auth.getSession();if(error||!data.session?.access_token)throw Error("AUTH_REQUIRED");const response=await fetch("https://qorcescvkfhwgqgphzcj.supabase.co/functions/v1/teacher360-live/"+service,{method:"POST",headers:{Authorization:"Bearer "+data.session.access_token,"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"CONNECTION_FAILED");return result;}
+/* Coverage is a dated overlay on the published timetable, never a timetable edit. */
+function tlCoverToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh'}).format(new Date());}
+function tlCoverWeek(today=tlCoverToday()){
+ const first=new Date(today+'T12:00:00Z');first.setUTCDate(first.getUTCDate()-first.getUTCDay());
+ return Array.from({length:5},(_,i)=>{const d=new Date(first);d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);});
+}
+async function tlCoverCall(db,sourceSchoolId,path,payload,ownerId=null){
+ const {data,error}=await db.auth.getSession();const session=data?.session;
+ if(error||!session?.access_token||(ownerId&&session.user?.id!==ownerId))throw Error('AUTH_REQUIRED');
+ const r=await fetch('https://qorcescvkfhwgqgphzcj.supabase.co/functions/v1/'+path,{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({...payload,source_school_id:sourceSchoolId}),cache:'no-store'});
+ const x=await r.json();if(!r.ok||x.ok!==true||x.source_school_id!==String(sourceSchoolId).toLowerCase())throw Error(x.error||'CONNECTION_FAILED');return x.data;
+}
+function tlCoverRows(data,date){
+ if(data?.role!=='teacher'||data.date!==date||!Array.isArray(data.assignments))throw Error('COVERAGE_ROLE_OR_DATE');
+ const ids=new Set();return data.assignments.filter(a=>a&&a.lesson_date===date&&['approved','completed'].includes(a.status)&&typeof a.id==='string'&&Number.isInteger(Number(a.period_no))&&Number(a.period_no)>0&&a.snapshot&&typeof a.snapshot==='object'&&!ids.has(a.id)&&ids.add(a.id)).map(a=>({...a,signed:typeof data.coverage_signatures?.[a.id]==='string'&&Number.isFinite(Date.parse(data.coverage_signatures[a.id])),signingReady:data.coverage_signing_ready===true}));
+}
+async function tlCoverWeekRead(db,id,path,ownerId,dates=tlCoverWeek()){
+ const results=await Promise.allSettled(dates.map(async date=>tlCoverRows(await tlCoverCall(db,id,path,{action:'day',date},ownerId),date)));
+ return {rows:results.flatMap((r,i)=>r.status==='fulfilled'?r.value.map(a=>({...a,day_no:i+1})):[]),partial:results.some(r=>r.status==='rejected')};
+}
+async function tlCoverAlertRead(db,id,path,ownerId,first){
+ const today=tlCoverToday();
+ const initial=first||await tlCoverCall(db,id,path,{action:'day',date:today},ownerId);
+ if(initial?.role!=='teacher')throw Error('COVERAGE_ROLE');
+ // Query the current day and bounded upcoming days that actually have assignments.
+ const dates=[...new Set([today,...(initial.assignment_dates||[]).map(x=>x.date),...(initial.due_notifications||[]).map(x=>x.date)].filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>=today))].sort().slice(0,7);
+ const result=await Promise.allSettled(dates.map(async date=>tlCoverRows(initial.date===date?initial:await tlCoverCall(db,id,path,{action:'day',date},ownerId),date)));
+ return {rows:result.flatMap(r=>r.status==='fulfilled'?r.value.filter(a=>a.status==='approved'&&a.signingReady&&!a.signed):[]).sort((a,b)=>a.lesson_date.localeCompare(b.lesson_date)||a.period_no-b.period_no),partial:result.some(r=>r.status==='rejected')};
+}
+function tlCoverAlertDraw(host,result,open){
+ host.replaceChildren();host.hidden=!result.rows.length&&!result.partial;
+ if(result.rows.length){const first=result.rows[0],n=result.rows.filter(a=>a.lesson_date===first.lesson_date).length;host.append(el('strong','تنبيه: '+n+' تكليف تأمين بانتظار توقيعك — '+first.lesson_date),button('عرض التكليف والتوقيع',()=>open(first.lesson_date)));}
+ if(result.partial)host.append(el('small','تعذر التحقق من بعض تكليفات التأمين. حدّث الصفحة.'));
+}
+function tlCoverAlertHost(){
+ const host=el('section');host.className='tl-coverage-alert';host.setAttribute('role','status');host.hidden=true;host.style.cssText='border:1px solid #d9b767;border-inline-start:4px solid #a87319;border-radius:9px;padding:9px;background:#fff5db;color:#684717;margin:8px 0;flex-basis:100%';return host;
+}
+function tlCoverHomeNotice(root,db,id,path,ownerId,isCurrent,open){
+ const host=tlCoverAlertHost();root.append(host);let pending=false;
+ async function refresh(){if(pending||!isCurrent()||!host.isConnected)return;pending=true;try{const result=await tlCoverAlertRead(db,id,path,ownerId);if(isCurrent()&&host.isConnected)tlCoverAlertDraw(host,result,open);}catch{if(isCurrent()&&host.isConnected)tlCoverAlertDraw(host,{rows:[],partial:true},open);}finally{pending=false;}}
+ const timer=setInterval(()=>{if(!isCurrent()||!host.isConnected){clearInterval(timer);return;}if(document.visibilityState==='visible')void refresh();},60000);void refresh();
+}
+
 async function tsLiveIdentityTest(panel, sourceSchoolId, schoolName, logoUrl, principalName, schoolType){
  const status=el('p','جارٍ التحقق من الاتصال الآمن…');panel.append(status);
  const view=el('div');panel.append(view);
@@ -35,14 +78,19 @@ async function tsLiveIdentityTest(panel, sourceSchoolId, schoolName, logoUrl, pr
   const versions=await rpc({action:'list_timetables',school_id:school.school_id});
   if(!Array.isArray(versions.timetables)||!versions.timetables.length){view.append(el('p','لا توجد نسخ جدول لهذه المدرسة.'));return;}
   const select=el('select');for(const v of versions.timetables){const o=el('option',v.title+' — '+v.status+' — '+v.total_sessions+' حصة');o.value=v.version_id;select.append(o);}
-  view.append(el('p','اختر نسخة الجدول'),select);const content=el('div');view.append(content);let generation=0;let saving=false;const retained={};
+  if(personalOnly){const published=versions.timetables.find(v=>v.status==='published');if(published)select.value=published.version_id;}view.append(el('p','اختر نسخة الجدول'),select);const content=el('div');view.append(content);let generation=0;let saving=false;const retained={};
   async function load(){const g=++generation;content.replaceChildren(el('p','جارٍ تحميل الحصص…'));try{
    const data=await rpc({action:'get_timetable',school_id:school.school_id,version_id:select.value});if(g!==generation||!panel.isConnected)return;
    if(!Array.isArray(data.sessions))throw new Error('بيانات الجدول غير صالحة');const rows=data.sessions;if(personalOnly&&(data.role!=='teacher'||data.can_edit!==false||new Set(rows.map(r=>r.staff_id)).size>1))throw new Error('تعذر تأكيد خصوصية الجدول');const editable=!personalOnly&&school.can_edit===true&&data.can_edit===true;content.replaceChildren();
    const days=['','الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
    const uniq=a=>[...new Set(a.filter(v=>v!==null&&v!==undefined&&v!==''))].sort((a,b)=>String(a).localeCompare(String(b),'ar',{numeric:true}));
    const classes=r=>String(r.classroom_names||'').split(' / ').filter(Boolean);
-   const dayIds=uniq([1,2,3,4,5,...rows.map(r=>r.day_no)]), periods=uniq([1,2,3,4,5,6,7,8,...rows.map(r=>r.period_no)]);
+   const weekDates=tlCoverWeek(),publishedVersion=versions.timetables.find(v=>v.status==='published')?.version_id;
+    const showCover=personalOnly&&data.role==='teacher'&&data.can_edit===false&&select.value===publishedVersion;
+    let coverage={rows:[],partial:false},ownerId=null;
+    if(showCover){try{const auth=await db.auth.getSession();const uid=auth.data?.session?.user?.id;if(!uid)throw Error('AUTH_REQUIRED');ownerId=uid;coverage=await tlCoverWeekRead(db,sourceSchoolId,'teacher360-live/operations',uid,weekDates);}catch{coverage.partial=true;}}
+    if(g!==generation||!panel.isConnected)return;
+    const dayIds=uniq([1,2,3,4,5,...rows.map(r=>r.day_no)]), periods=uniq([1,2,3,4,5,6,7,8,...rows.map(r=>r.period_no),...coverage.rows.map(r=>Number(r.period_no))]);
    const conflicts=Array.isArray(data.conflicts)?data.conflicts:[];
    const style=el('style');style.textContent=`.tl22{direction:rtl;color:#26343a}.tl22-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}.tl22-bar select{max-width:100%;flex:1;min-width:150px}.tl22 table{width:100%;border-collapse:separate;border-spacing:5px;table-layout:fixed;min-width:650px}.tl22 th{background:#edf2f2;padding:10px;border-radius:8px}.tl22 td{vertical-align:top;background:#f6f8f8;padding:5px;border-radius:8px}.tl22 .tl22-lesson{display:block;width:100%;text-align:right;white-space:normal;background:#e5efec;color:#24453d;border:0;border-right:4px solid #508675;border-radius:7px;padding:8px;margin:3px 0;font-size:13px;line-height:1.5;cursor:pointer}.tl22 .tl22-lesson small{display:block;color:#41534e}.tl22 .tl22-conflict{border-right-color:#bd8129}.tl22 dialog{border:0;border-radius:16px;padding:22px;width:min(440px,90vw);box-shadow:0 12px 50px #0004;color:#26343a}.tl22 dialog::backdrop{background:#15252c66}.tl22 dialog select{width:100%;margin:6px 0 12px}.tl22-note{color:#875611;background:#fff4df;padding:10px;border-radius:8px}.tl22-note:empty{display:none}.tl22 .tl23-general{min-width:2900px;border-collapse:collapse;table-layout:auto}.tl22 .tl23-general th,.tl22 .tl23-general td{border:1px solid #b8c6c3;border-radius:0;padding:3px;min-width:62px}.tl22 .tl23-general .tl23-name{position:sticky;right:0;z-index:2;min-width:165px;background:#e4eeeb;text-align:right}.tl22 .tl23-general .tl23-daystart{border-right:2px solid #50766c}.tl22 .tl23-general .tl22-lesson{font-size:10px;padding:3px;margin:1px 0}.tl22 .tl23-personal{min-width:900px;border-spacing:3px}.tl22 .tl23-personal td{height:52px}.tl22 .tl23-personal .tl22-lesson{font-size:12px;padding:4px}.tl22 thead th{background:#e0ebe8;color:#254e4c}`;
    style.textContent+=`.tl22 .tl22-lesson{text-align:center;font-weight:700;line-height:1.35;overflow-wrap:anywhere}.tl22 .tl22-lesson small{font-weight:600;color:inherit;font-size:11px}.tl22 .tl23-personal td{vertical-align:middle;height:66px}.tl22 .tl23-personal .tl22-lesson{font-size:14px}.tl22 .tl23-general .tl22-lesson{font-size:12px}.tl22 .tl23-general.tl24-day{min-width:950px}.tl22 .tl22-conflict{outline:2px solid #b91c1c;outline-offset:-2px}.tl22 [aria-pressed=true]{background:#254e4c;color:white}.tl22-bar[hidden]{display:none}`;
@@ -64,7 +112,13 @@ async function tsLiveIdentityTest(panel, sourceSchoolId, schoolName, logoUrl, pr
     function th(tr,label,span=1,rs=1){const t=el('th',label);t.colSpan=span;t.rowSpan=rs;tr.append(t);return t;}
     const body=el('tbody');table.append(body);
     function iconFor(name){return /english|إنجليز/i.test(name)?'🔤':/رياضيات|math/i.test(name)?'📐':/علوم|science/i.test(name)?'🔬':/بدنية|sport/i.test(name)?'⚽':/فنية|art/i.test(name)?'🎨':/رقمية|robot|steam/i.test(name)?'💻':'📚';}
-    function cell(tr,list){const td=el('td');for(const r of list){const tile=el(editable?'button':'div',(!general&&!personal?iconFor(r.subject_name||'')+' ':'')+(r.subject_name||'حصة'));tile.className='tl22-lesson';const key=String(r.subject_id||r.subject_name||'');let hash=0;for(const ch of key)hash=(hash*31+ch.charCodeAt(0))>>>0;const hue=hash%360;tile.style.backgroundColor=`hsl(${hue} 55% 91%)`;tile.style.color=`hsl(${hue} 55% 22%)`;tile.style.borderRightColor=`hsl(${hue} 45% 45%)`;if(conflicts.some(c=>c.session_ids?.includes(r.session_id)))tile.classList.add('tl22-conflict');tile.append(el('small',general||personal?r.classroom_names:r.teacher_name));if(editable){tile.type='button';tile.onclick=()=>edit(r);}td.append(tile);}tr.append(td);}
+    function cell(tr,list,dayNo=null,periodNo=null){const td=el('td');for(const r of list){const tile=el(editable?'button':'div',(!general&&!personal?iconFor(r.subject_name||'')+' ':'')+(r.subject_name||'حصة'));tile.className='tl22-lesson';const key=String(r.subject_id||r.subject_name||'');let hash=0;for(const ch of key)hash=(hash*31+ch.charCodeAt(0))>>>0;const hue=hash%360;tile.style.backgroundColor=`hsl(${hue} 55% 91%)`;tile.style.color=`hsl(${hue} 55% 22%)`;tile.style.borderRightColor=`hsl(${hue} 45% 45%)`;if(conflicts.some(c=>c.session_ids?.includes(r.session_id)))tile.classList.add('tl22-conflict');tile.append(el('small',general||personal?r.classroom_names:r.teacher_name));if(editable){tile.type='button';tile.onclick=()=>edit(r);}td.append(tile);}
+      if(showCover&&personal)for(const a of coverage.rows.filter(a=>a.day_no===dayNo&&Number(a.period_no)===Number(periodNo))){
+       const snap=a.snapshot,tile=el('div','تأمين · '+(snap.subject||'حصة'));tile.className='tl22-lesson tl-cover-overlay';tile.style.cssText='background:#fff0cc;color:#65440b;border-inline-start:4px solid #cc8a1e;cursor:default';
+       tile.append(el('small',Array.isArray(snap.classrooms)?snap.classrooms.join('، '):'—'),el('small',a.lesson_date+' · '+(a.signed?'تم توقيع الاستلام':a.status==='completed'?'مكتمل':a.signingReady?'بانتظار التوقيع':'بانتظار الاطلاع')));
+       if(a.status==='approved'&&a.signingReady&&!a.signed){const sign=button('توقيع استلام التكليف',async()=>{if(sign.disabled||g!==generation||!panel.isConnected||!window.confirm('أقرّ باستلام هذا التكليف من حسابي.'))return;sign.disabled=true;try{const auth=await db.auth.getSession(),uid=auth.data?.session?.user?.id;if(!uid||uid!==ownerId)throw Error('AUTH_REQUIRED');await tlCoverCall(db,sourceSchoolId,'teacher360-live/operations',{action:'sign_cover',assignment_id:a.id},uid);if(g===generation&&panel.isConnected)await load();}catch{if(g===generation&&panel.isConnected){sign.disabled=false;tile.append(el('small','تعذر تأكيد التوقيع؛ حدّث الجدول.'));}}});sign.type='button';tile.append(sign);}
+       td.append(tile);
+      }tr.append(td);}
     if(general){
       th(h,'المعلم / المعلمة',1,2).className='tl23-name';for(const d of shownDays)th(h,days[d]||String(d),periods.length);th(h,'النصاب',1,2);th(h,'المواد',1,2);
       const h2=el('tr');head.append(h2);for(const d of shownDays)for(const p of periods){const t=th(h2,String(p));if(p===periods[0])t.className='tl23-daystart';}
@@ -72,14 +126,14 @@ async function tsLiveIdentityTest(panel, sourceSchoolId, schoolName, logoUrl, pr
       for(const [id,name] of teachers){const list=filtered.filter(r=>r.staff_id===id),tr=el('tr');body.append(tr);th(tr,name||'—').className='tl23-name';for(const d of shownDays)for(const p of periods){cell(tr,list.filter(r=>r.day_no===d&&r.period_no===p));if(p===periods[0])tr.lastChild.classList.add('tl23-daystart');}tr.append(el('td',String(list.length)),el('td',uniq(list.map(r=>r.subject_name)).join('، ')));}
     }else{
       th(h,'اليوم');for(const p of periods)th(h,String(p));
-      for(const d of dayIds){const list=filtered.filter(r=>r.day_no===d),tr=el('tr');body.append(tr);th(tr,days[d]||String(d));for(const p of periods)cell(tr,list.filter(r=>r.period_no===p));}
+      for(const d of dayIds){const list=filtered.filter(r=>r.day_no===d),tr=el('tr');body.append(tr);th(tr,days[d]||String(d));for(const p of periods)cell(tr,list.filter(r=>r.period_no===p),d,p);}
     }
    }
    function edit(r){if(!editable||saving)return;editor.replaceChildren(el('h3','تعديل توقيت الحصة'),el('p',r.subject_name+' · '+r.teacher_name+' · '+r.classroom_names));const d=el('select'),p=el('select');for(const x of dayIds)option(d,String(x),days[x]||String(x));for(const x of periods)option(p,String(x),'الحصة '+x);d.value=String(r.day_no);p.value=String(r.period_no);const dl=el('label','اليوم'),pl=el('label','الحصة');dl.append(d);pl.append(p);const msg=el('p');msg.className='tl22-note';const versionId=select.value;const isPublished=versions.timetables.some(v=>v.version_id===versionId&&v.status==='published');if(isPublished)editor.append(el('p','هذا تعديل للجدول المنشور؛ يُطبق فور الحفظ مع توثيق التوقيت السابق والجديد.'));const cancel=button('إلغاء',()=>{if(!saving)editor.close();});const save=button('حفظ التعديل',async()=>{if(saving||g!==generation||!panel.isConnected||select.value!==versionId)return;if(Number(d.value)===r.day_no&&Number(p.value)===r.period_no){editor.close();return;}saving=true;save.disabled=cancel.disabled=select.disabled=d.disabled=p.disabled=true;try{const result=await rpc({action:'move_session',school_id:school.school_id,version_id:versionId,session_id:r.session_id,day_no:Number(d.value),period_no:Number(p.value),expected_day:r.day_no,expected_period:r.period_no});if(result.saved!==true)throw new Error('لم يتم تأكيد الحفظ');editor.close();status.textContent='تم الحفظ · التعارضات المرتبطة: '+(result.conflicts?.length||0);await load();}catch(e){msg.textContent='لم يتم تأكيد الحفظ: '+e.message+' — حدّث الجدول قبل إعادة المحاولة.';}finally{saving=false;save.disabled=cancel.disabled=select.disabled=d.disabled=p.disabled=false;}});
    function preview(){const other=rows.filter(x=>x.session_id!==r.session_id&&x.day_no===Number(d.value)&&x.period_no===Number(p.value));const t=other.some(x=>x.staff_id===r.staff_id&&r.staff_id),c=other.some(x=>classes(x).some(y=>classes(r).includes(y)));msg.textContent=t||c?'تنبيه مبدئي: '+[t?'تعارض المعلم':null,c?'تعارض الفصل':null].filter(Boolean).join(' و ')+' — يمكنك اختيار توقيت آخر أو الحفظ.':'';save.textContent=t||c?'حفظ رغم التعارض':'حفظ التعديل';}d.onchange=p.onchange=preview;editor.append(dl,pl,msg,save,cancel);preview();editor.showModal();}
    mode.onchange=choices;target.onchange=render;
    const print=button('طباعة',()=>{const w=window.open('','_blank');if(!w)return;w.opener=null;const doc=w.document;doc.documentElement.dir='rtl';doc.documentElement.lang='ar';const general=mode.value==='all';const css=doc.createElement('style');css.textContent=`@page{size:${general?'A3':'A4'} landscape;margin:8mm}body{font-family:Arial,sans-serif;color:#173c38;margin:0}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #254e4c;padding:8px}h2,h3,p{margin:5px 0}h2,h3{text-align:center}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:${general?'7':'11'}pt}td,th{border:1px solid #9aafaa;padding:2px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}th{background:#e0ebe8}thead{display:table-header-group}tr{break-inside:avoid}button,.tl22-lesson{display:block;width:100%;box-sizing:border-box;border:0;padding:3px;text-align:center;font:inherit;font-weight:bold;white-space:normal}small{display:block;font-weight:normal} .tl23-name{width:12%}footer{display:flex;justify-content:space-between;margin-top:15px}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}`;doc.head.append(css);const add=(parent,tag,text)=>{const x=doc.createElement(tag);x.textContent=text;parent.append(x);return x;};const header=doc.createElement('header');doc.body.append(header);const info=doc.createElement('div');header.append(info);add(info,'p','المملكة العربية السعودية – وزارة التعليم');add(info,'h3',schoolName);if(schoolType)add(info,'p',schoolType==='girls'?'بنات':schoolType==='boys'?'بنين':schoolType);const logo=platformURL(logoUrl);let im;if(logo){im=doc.createElement('img');im.alt='شعار المدرسة';im.style.maxHeight='65px';im.style.maxWidth='100px';header.append(im);im.src=logo;}add(doc.body,'h2',general?'الجدول العام'+(activeDay?' – '+days[activeDay]:''):(mode.value==='teacher'?'جدول المعلم / المعلمة':'جدول الفصل')+' – '+(target.selectedOptions[0]?.textContent||''));const v=versions.timetables.find(x=>x.version_id===select.value);add(doc.body,'h3',v?.title||'');doc.body.append(doc.importNode(table,true));const footer=doc.createElement('footer');doc.body.append(footer);add(footer,'p','إعداد الجدول: ................');add(footer,'p',(schoolType==='girls'?'مديرة المدرسة: ':'مدير المدرسة: ')+(principalName||'................')+' — التوقيع: ........');add(doc.body,'p','تمكين LIVE | تاريخ الطباعة: '+new Date().toLocaleDateString('ar-SA'));const run=()=>{w.focus();w.print();};if(im&&!im.complete){im.onload=im.onerror=run;}else run();});
-   if(personalOnly){bar.append(print);}else{bar.append(mode,target,print);}ui.append(bar,dayNav,count,wrap);content.append(ui);choices();
+   if(personalOnly){bar.append(print);if(showCover){bar.append(button('تحديث التأمينات',load));const note=el('p','تأمينات الأسبوع '+weekDates[0]+' — '+weekDates[4]+': '+coverage.rows.length+(coverage.partial?' (بعض الأيام تعذر التحقق منها)':''));note.setAttribute('role','status');bar.append(note);}}else{bar.append(mode,target,print);}ui.append(bar,dayNav,count,wrap);content.append(ui);choices();
   }catch(e){if(g===generation)content.replaceChildren(el('p','تعذر تحميل الجدول: '+e.message));}}
   select.onchange=load;await load();
  }catch(e){status.textContent='تعذر التحقق أو تحميل الجدول: '+e.message;}
@@ -87,7 +141,7 @@ async function tsLiveIdentityTest(panel, sourceSchoolId, schoolName, logoUrl, pr
 
 // V2.6: one school timetable service, with the original preparation-linked view retained.
 /* V2.7 — live absence requests, admin coverage and personal waiting inbox */
-async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialView=''){
+async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialView='',context={}){
  const panel=el('section');panel.className='tsops27';root.append(panel);
  const girls=schoolType==='girls',teacherLabel=girls?'المعلمة':'المعلم';
  const top=el('div');top.className='tsops27-head';top.append(el('h3',initialView==='waiting'?'تأمين حصص الانتظار':'الغياب والاستئذان والانتظار'),el('p',schoolName));panel.append(top);
@@ -95,11 +149,11 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
  const body=el('div');panel.append(body);
  const typeNames={absence:'غياب',permission:'استئذان',official_duty:'مهمة رسمية'};
  const states={pending:'بانتظار الاعتماد',approved:'معتمد',rejected:'مرفوض',cancelled:'ملغى',covered:'مؤمّنة',completed:'مكتملة'};
- const errors={AUTH_REQUIRED:'يلزم تسجيل الدخول مجددًا.',AUTH_FAILED:'تعذر التحقق من تسجيل الدخول.',SCHOOL_DENIED:'لا توجد صلاحية لهذه المدرسة.',OPS_DENIED:'لا توجد صلاحية لهذه العملية.',OPS_SCHOOL_UNLINKED:'لم يكتمل ربط المدرسة بالجدول الموحد بعد.',OPS_TEACHER_UNLINKED:'لم يكتمل ربط حساب المعلم بالجدول المدرسي.',OPS_TEACHER_DENIED:'المعلم غير متاح ضمن هذه المدرسة.',OPS_INVALID_DATE:'اختر تاريخًا من اليوم أو بعده.',OPS_NOT_INSTRUCTION_DAY:'التاريخ المحدد ليس يومًا دراسيًا ضمن جدول منشور.',OPS_DUPLICATE_REQUEST:'يوجد سجل قائم يتداخل مع هذه الفترة؛ راجع الطلبات أو الحصص المؤمّنة.',OPS_INVALID_TIME:'تحقق من وقت بداية ونهاية الاستئذان.',OPS_REASON_TOO_LONG:'السبب أطول من الحد المسموح.',OPS_INVALID_DECISION:'تعذر اعتماد القرار.',OPS_REQUEST_DENIED:'لم يعد الطلب متاحًا ضمن صلاحيتك.',OPS_STALE_REQUEST:'تغير الطلب أو التكليف؛ حدّث الصفحة أولًا.',OPS_TIMING_REQUIRED:'يلزم اعتماد توقيت الحصص لهذا اليوم قبل التأمين.',OPS_NO_PUBLISHED_TIMETABLE:'لا يوجد جدول منشور للفصل.',OPS_COVER_COMPLETED:'لا يمكن تغيير تكليف مكتمل.',OPS_SUBSTITUTE_UNAVAILABLE:'البديل المحدد غير متاح الآن. حدّث القائمة.',OPS_INVALID_SELECTION:'بيانات اختيار البدلاء غير صالحة. حدّث المعاينة.',INVALID_REQUEST:'تحقق من البيانات المدخلة.',OPS_FAILED:'تعذر تنفيذ العملية ولم يُؤكد حفظها.',CONNECTION_FAILED:'تعذر الاتصال بالخدمة.'};
- let data=null,busy=false,selectedDate=null,serial=0,inboxHost=null,syncDirectControls=null;
+ const errors={AUTH_REQUIRED:'يلزم تسجيل الدخول مجددًا.',AUTH_FAILED:'تعذر التحقق من تسجيل الدخول.',SCHOOL_DENIED:'لا توجد صلاحية لهذه المدرسة.',OPS_DENIED:'لا توجد صلاحية لهذه العملية.',OPS_SCHOOL_UNLINKED:'لم يكتمل ربط المدرسة بالجدول الموحد بعد.',OPS_TEACHER_UNLINKED:'لم يكتمل ربط حساب المعلم بالجدول المدرسي.',OPS_TEACHER_DENIED:'المعلم غير متاح ضمن هذه المدرسة.',OPS_INVALID_DATE:'اختر تاريخًا من اليوم أو بعده.',OPS_NOT_INSTRUCTION_DAY:'التاريخ المحدد ليس يومًا دراسيًا ضمن جدول منشور.',OPS_DUPLICATE_REQUEST:'يوجد سجل قائم يتداخل مع هذه الفترة؛ راجع الطلبات أو الحصص المؤمّنة.',OPS_INVALID_TIME:'تحقق من وقت بداية ونهاية الاستئذان.',OPS_REASON_TOO_LONG:'السبب أطول من الحد المسموح.',OPS_INVALID_DECISION:'تعذر اعتماد القرار.',OPS_REQUEST_DENIED:'لم يعد الطلب متاحًا ضمن صلاحيتك.',OPS_STALE_REQUEST:'تغير الطلب أو التكليف؛ حدّث الصفحة أولًا.',OPS_TIMING_REQUIRED:'يلزم اعتماد توقيت الحصص لهذا اليوم قبل التأمين.',OPS_NO_PUBLISHED_TIMETABLE:'لا يوجد جدول منشور للفصل.',OPS_COVER_COMPLETED:'لا يمكن تغيير تكليف مكتمل.',OPS_SUBSTITUTE_UNAVAILABLE:'البديل المحدد غير متاح الآن. حدّث القائمة.',OPS_INVALID_SELECTION:'بيانات اختيار البدلاء غير صالحة. حدّث المعاينة.',INVALID_REQUEST:'تحقق من البيانات المدخلة.',OPS_FAILED:'تعذر تنفيذ العملية ولم يُؤكد حفظها. حدّث السجل قبل إعادة المحاولة.',CONNECTION_FAILED:'تعذر الاتصال بالخدمة.'};
+ let data=null,busy=false,selectedDate=null,serial=0,inboxHost=null,readCreateDraft=null,syncDirectControls=null,coverageTab='create';
  const rpc=async payload=>{
   const {data:auth,error}=await db.auth.getSession();
-  if(error||!auth.session?.access_token)throw new Error('AUTH_REQUIRED');
+  if(error||!auth.session?.access_token||(context.ownerId&&auth.session.user?.id!==context.ownerId))throw new Error('AUTH_REQUIRED');
   const r=await fetch('https://qorcescvkfhwgqgphzcj.supabase.co/functions/v1/teacher360-live/operations',{method:'POST',headers:{Authorization:'Bearer '+auth.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({...payload,source_school_id:sourceSchoolId}),cache:'no-store'});
   const result=await r.json().catch(()=>({}));
   if(!r.ok||result.ok!==true||result.source_school_id!==sourceSchoolId.toLowerCase())throw new Error(result.error||'CONNECTION_FAILED');
@@ -129,13 +183,14 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
   const buttons=Array.from(body.querySelectorAll('button')).map(x=>[x,x.disabled]);for(const [x] of buttons)x.disabled=true;status.textContent='جارٍ تنفيذ العملية…';
   try{
    const result=await rpc(payload);if(!panel.isConnected)return;
-   const message=typeof done==='function'?done(result):done;
+   const message=typeof done==='function'?done(result):done;if(['direct_cover','direct_cover_selected'].includes(payload.action))coverageTab='view';
    await load(selectedDate,message);
   }catch(e){if(panel.isConnected)status.textContent=errors[e.message]||'تعذر تنفيذ العملية.';}
   finally{busy=false;for(const [x,wasDisabled] of buttons)if(x.isConnected)x.disabled=wasDisabled;syncDirectControls?.();}
  }
- function render(){
-  if(!panel.isConnected)return;body.replaceChildren();inboxHost=null;syncDirectControls=null;
+ function render(draft=null){
+  if(!panel.isConnected)return;body.replaceChildren();inboxHost=null;readCreateDraft=null;syncDirectControls=null;
+  if(data.role==='staff')top.firstChild.textContent='تأمين حصص الانتظار';
   if(!data.term){
    const unavailable=section('الغياب والاستئذان وتأمين الانتظار');unavailable.append(el('p','لا يوجد جدول منشور يغطي التاريخ المحدد. لا يمكن إنشاء طلب أو تكليف انتظار دون جدول معتمد.'),action('عرض الفصل الدراسي المنشور',()=>load(null)));
    body.append(unavailable);return;
@@ -143,13 +198,45 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
   const term=data.term,admin=data.role==='admin',date=selectedDate,teacher=data.role==='teacher';
   const controls=el('div');controls.className='tsops27-controls';
   const day=input('date',date);day.min=term.start_date;day.max=term.end_date;day.setAttribute('aria-label','تاريخ الطلبات وتكليفات الانتظار');
-  controls.append(field('اليوم الدراسي',day),action('تحديث',()=>load(day.value)),action('عرض أقرب فصل منشور',()=>load(null)));day.addEventListener('change',()=>{if(!busy&&day.value)load(day.value);});body.append(controls);
+  controls.append(field('اليوم الدراسي',day),action('تحديث',()=>load(day.value,'',true)),action('عرض أقرب فصل منشور',()=>load(null)));day.addEventListener('change',()=>{if(!busy&&day.value)load(day.value);});body.append(controls);
+  if(data.role==='staff'){
+   const waiting=section('حصص الانتظار المعتمدة');body.append(waiting);
+   waiting.append(el('p','تعرض الحصص التي أُجيز تغطيتها فقط. لا يمكن اعتماد أو رفض طلبات الغياب من هذا الحساب.'));
+   if(!data.instruction_day)waiting.append(pill('cancelled','هذا التاريخ ليس يومًا دراسيًا'));
+   if(!data.timing_ready)waiting.append(pill('pending','توقيت الحصص غير مكتمل؛ تواصل مع مدير المدرسة لاعتماده.'));
+   const approved=(data.requests||[]).filter(r=>r.status==='approved');
+   const affected=approved.flatMap(r=>r.affected||[]).filter(x=>x.status!=='cancelled');
+   const covered=affected.filter(x=>x.status==='covered').length;
+   const totals=el('div');totals.className='tl34-ops-totals';
+   for(const [label,n] of [['الحصص المتأثرة',affected.length],['مؤمّنة',covered],['تحتاج تأمينًا',affected.length-covered]]){const x=el('span');x.append(el('strong',String(n)),el('small',label));totals.append(x);}
+   waiting.append(totals);
+   if(!affected.length)waiting.append(el('p','لا توجد حصص معتمدة تحتاج تغطية في هذا اليوم.'));
+   for(const r of approved){
+    const rows=(r.affected||[]).filter(x=>x.status!=='cancelled');if(!rows.length)continue;
+    const card=el('article');card.className='tsops27-card';card.append(el('strong',teacherLabel+': '+r.teacher),el('small',r.date));
+    for(const af of rows){
+     const box=el('div');box.className='tsops27-affected';box.append(el('strong',periodText(af.snapshot||{})),pill(af.status,af.status==='pending'?'غير مؤمّنة':null));
+     if(af.needs_review)box.append(pill('pending','تغير الجدول — يحتاج مراجعة المدير'));
+     if(af.assignment)box.append(el('p','البديل: '+af.assignment.teacher+' · '+(af.assignment.coverage_type==='teaching'?'تدريس':'إشراف')+(af.assignment.acknowledged_at?' · تم الاطلاع':' · بانتظار الاطلاع')));
+     if(data.instruction_day&&data.timing_ready&&!af.needs_review&&af.assignment?.status!=='completed'){
+      if((af.candidates||[]).length){
+       const sel=el('select');choice(sel,'','اختر من البدلاء المتاحين');for(const candidate of af.candidates)choice(sel,candidate.staff_id,candidate.teacher+' — '+(candidate.exact_subject_match?'مطابق للمادة':candidate.department_match?'مطابق للقسم':'إشراف')+' — نصاب '+candidate.weekly_lessons+'، انتظار '+candidate.substitution_count);
+       const b=action(af.assignment?'تغيير البديل':'تعيين بديل',()=>{if(!sel.value){status.textContent='اختر البديل أولًا.';return;}if(window.confirm('اعتماد البديل المحدد للحصة؟'))mutate({action:'assign',affected_id:af.id,substitute_staff_id:sel.value,expected_assignment_id:af.assignment?.id||null},'تم اعتماد البديل وإضافة إشعاره.');});box.append(sel,b);
+      }else if(af.status==='pending')box.append(el('p','لا يوجد بديل مستوفٍ لشروط التوقيت والنصاب حاليًا.'));
+     }
+     card.append(box);
+    }
+    waiting.append(card);
+   }
+   return;
+  }
+
   const shortcuts=el('div');shortcuts.className='tl34-ops-shortcuts';
   const go=(label,target)=>action(label,()=>{if(target?.isConnected)target.scrollIntoView({block:'start',behavior:'smooth'});});
   const create=section(admin?'تأمين الحصص مباشرة':'طلب غياب أو استئذان');
   const requests=section(admin?'طلبات المعلمين وسجل الغياب':'طلباتي');
   const waiting=section(admin?'تأمين حصص الانتظار':'حصص الانتظار المكلف بها');
-  shortcuts.append(go(admin?'تأمين حصص الانتظار':'حصص الانتظار',waiting),go(admin?(girls?'تأمين مباشر لمعلمة':'تأمين مباشر لمعلم'):'طلب غياب أو استئذان',create),go(admin?'متابعة الطلبات':'متابعة طلباتي',requests));body.append(shortcuts);
+  shortcuts.append(go(admin?'تأمين حصص الانتظار':'حصص الانتظار',waiting),go(admin?(girls?'تأمين مباشر لمعلمة':'تأمين مباشر لمعلم'):'طلب غياب أو استئذان',create),go(admin?'متابعة الطلبات':'متابعة طلباتي',requests));if(!(admin&&initialView==='waiting'))body.append(shortcuts);
   if(date!==data.today)body.append(el('p','التاريخ المعروض: '+date+' (اليوم الفعلي: '+data.today+'). اختر يومًا دراسيًا للتسجيل والتكليف.'));
   const quick=el('div');quick.className='tsops27-dates';
   for(const row of data.pending_dates||[])quick.append(action('طلبات '+row.date+' ('+row.count+')',()=>load(row.date)));
@@ -158,12 +245,13 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
   if(teacher){inboxHost=el('div');inboxHost.className='tsops27-inbox';body.append(inboxHost);renderInbox(data.due_notifications||[]);}
   if(!data.instruction_day)body.append(pill('cancelled','هذا التاريخ ليس يومًا دراسيًا'));
   else if(!data.timing_ready){
-   body.append(pill('pending',admin?'اعتمد توقيت الحصص أولًا لتأمين الانتظار مباشرة أو الموافقة على طلبات المعلمين.':'يمكن إرسال طلبك، وسيتم اعتماده بعد اعتماد توقيت الحصص من الإدارة.'));
+   body.append(pill('pending',admin?'لا يوجد توقيت حصص معتمد للتاريخ '+date+'؛ التأمين والموافقة متوقفان لهذا التاريخ.':'يمكن إرسال طلبك، وسيتم اعتماده بعد اعتماد توقيت الحصص من الإدارة.'));
    if(admin){const settings=el('details'),heading=el('summary','إعداد توقيت الحصص'),host=el('div');settings.className='tl34-ops-timing';settings.append(heading,host);let opened=false;
-    settings.addEventListener('toggle',()=>{if(!settings.open||opened)return;opened=true;host.append(el('p','جارٍ تحميل إعدادات التوقيت…'));Promise.resolve().then(()=>{host.replaceChildren();return tsBellSettings27(host,sourceSchoolId,schoolName);}).catch(()=>{host.replaceChildren(el('p','تعذر فتح الإعدادات. افتح إعداد توقيت الحصص من خدمة الجدول الدراسي.'));});});
+    settings.addEventListener('toggle',()=>{if(!settings.open||opened)return;opened=true;host.append(el('p','جارٍ تحميل إعدادات التوقيت…'));Promise.resolve().then(()=>{host.replaceChildren();return tsBellSettings27(host,sourceSchoolId,schoolName,async saved=>{if(!settings.isConnected||!panel.isConnected||selectedDate!==date)return;await load(date,next=>next.timing_ready?'تم حفظ التوقيت وتحديث جاهزية التأمين للتاريخ '+date+'.':'تم حفظ التوقيت ابتداءً من '+saved.effective_from+'؛ لا يزال التاريخ '+date+' بلا توقيت ساري.',true);});}).catch(()=>{host.replaceChildren(el('p','تعذر فتح الإعدادات. افتح إعداد توقيت الحصص من خدمة الجدول الدراسي.'));});});
     body.append(settings);
    }
   }
+  if(admin&&data.timing_ready)body.append(pill('approved','توقيت الحصص معتمد للتاريخ '+date+'.'));
   const canCreate=data.instruction_day&&date>=data.today;
   if(canCreate){
    const form=el('form'),fields=el('div');fields.className='tsops27-fields';
@@ -175,6 +263,7 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
    function changeType(){const timed=type.value!=='absence';startLabel.hidden=!timed;endLabel.hidden=!timed;st.required=type.value==='permission';en.required=type.value==='permission';st.disabled=!timed;en.disabled=!timed;if(!timed){st.value='';en.value='';}}
    type.addEventListener('change',changeType);fields.append(field(admin?'سبب التأمين':'نوع الطلب',type),startLabel,endLabel);changeType();
    const reason=el('textarea');reason.maxLength=500;reason.rows=2;reason.placeholder='سبب مختصر (اختياري)';const save=el('button',admin?'تأمين الحصص مباشرة':'إرسال الطلب');save.type='submit';save.disabled=admin&&!data.timing_ready;
+   if(admin){if(draft?.date===date){if([...who.options].some(o=>o.value===draft.staff))who.value=draft.staff;if([...type.options].some(o=>o.value===draft.type))type.value=draft.type;st.value=draft.start;en.value=draft.end;reason.value=draft.reason;changeType();}readCreateDraft=()=>({date,staff:who.value,type:type.value,start:st.value,end:en.value,reason:reason.value});}
    if(admin)create.append(el('p','اختر '+teacherLabel+' والتاريخ. تُؤمّن الحصص بالبدلاء المتاحين دون انتظار طلب أو موافقة أخرى.'));
    let collectChoices=()=>null;
    form.append(fields,field('ملاحظات',reason),save);create.append(form);
@@ -257,7 +346,7 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
     mutate({action:admin?(choices===null?'direct_cover':'direct_cover_selected'):'create',...(choices===null?{}:{choices}),date,staff_id:who?.value||null,request_type:type.value,start_time:type.value==='absence'?null:st.value||null,end_time:type.value==='absence'?null:en.value||null,reason:reason.value.trim()||null},admin?v=>'تم التأمين المباشر: '+v.covered+' حصة مؤمّنة، '+v.uncovered+' تحتاج تأمينًا.':'تم تسجيل الطلب بانتظار اعتماد الإدارة.');
    };
   }
-  if(!canCreate)create.append(el('p','التسجيل متاح من اليوم فصاعدًا في الأيام الدراسية المنشورة. اختر تاريخًا مناسبًا أعلاه.'));
+  if(!canCreate){create.append(el('p',date<data.today?'لا يمكن التأمين المباشر بأثر رجعي. التاريخ المحدد '+date+'؛ اختر اليوم '+data.today+' أو يومًا دراسيًا لاحقًا.':'التاريخ '+date+' ليس يومًا دراسيًا منشورًا؛ اختر يومًا دراسيًا مناسبًا.'));if(admin&&date!==data.today)create.append(action('عرض اليوم '+data.today,()=>load(data.today)));}
   const prime=el('div');prime.className='tl34-ops-primary';body.append(prime);
   if(!admin)body.append(waiting);
   body.append(create);
@@ -267,7 +356,7 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
    const totals=el('div');totals.className='tl34-ops-totals';
    for(const [label,n] of [['الحصص المتأثرة',affected.length],['مؤمّنة',covered],['تحتاج تأمينًا',affected.length-covered]]){const m=el('span');m.append(el('strong',String(n)),el('small',label));totals.append(m);}
    waiting.append(totals);
-   if(!approved.length)waiting.append(el('p','لا توجد حصص متأثرة مسجلة لهذا اليوم. اختر '+teacherLabel+' للتأمين المباشر أو راجع الطلبات.'),go('تأمين مباشر',create),go('مراجعة الطلبات',requests));
+   if(!approved.length){waiting.append(el('p','لا توجد حصص متأثرة مسجلة لهذا اليوم.'));if(initialView!=='waiting')waiting.append(go('تأمين مباشر',create),go('مراجعة الطلبات',requests));}
    body.append(waiting);
   }
   if(!(data.requests||[]).length)requests.append(el('p','لا توجد طلبات لهذا اليوم.'));
@@ -334,14 +423,19 @@ async function tsOpsPanel27(root,sourceSchoolId,schoolName,schoolType,initialVie
     waiting.append(card);
    }
   }
-  if(initialView==='waiting'){if(admin)prime.append(create);prime.append(waiting);}else if(initialView==='request')prime.append(create);else prime.remove();
+  if(initialView==='waiting'&&admin){
+   const nav=el('div');nav.className='tsops27-actions';nav.setAttribute('role','group');nav.setAttribute('aria-label','إدارة التأمين');
+   const choose=tab=>{coverageTab=tab;create.hidden=tab!=='create';waiting.hidden=tab!=='view';add.setAttribute('aria-pressed',String(tab==='create'));show.setAttribute('aria-pressed',String(tab==='view'));};
+   const add=action('تأمين معلم',()=>choose('create')),show=action('عرض التأمينات',()=>choose('view'));nav.append(add,show);prime.append(nav,create,waiting);
+   if(requests.isConnected)requests.remove();choose(coverageTab);
+  }else if(initialView==='waiting'){prime.append(waiting);}else if(initialView==='request'){prime.append(create);if(!admin)waiting.remove();}else prime.remove();
  }
- async function load(date=null,message=''){
+ async function load(date=null,message='',preserveDraft=false){
   if(!panel.isConnected)return;const n=++serial;status.textContent='جارٍ تحميل الطلبات والتكليفات…';
-  try{const result=await rpc({action:'day',date:date||null});if(n!==serial||!panel.isConnected)return;data=result;selectedDate=data.date;status.textContent=(typeof message==='function'?message(result):message)||'تم التحقق من صلاحية الحساب والمدرسة.';render();}
-  catch(e){if(n!==serial||!panel.isConnected)return;status.textContent=errors[e.message]||'تعذر تحميل الخدمة.';if(!data){body.replaceChildren(action('إعادة المحاولة',()=>load(date)));}}
+  try{const result=await rpc({action:'day',date:date||null});if(n!==serial||!panel.isConnected)return;const draft=preserveDraft&&selectedDate===result.date?readCreateDraft?.():null;if(context.expectedRole&&result.role!==context.expectedRole){data=null;selectedDate=null;body.replaceChildren(el('p','تعارض صلاحية الجلسة: لم تُفتح صفحة المعلم بدل الإدارة. سجّل الخروج ثم الدخول بالحساب الصحيح.'),action('إعادة التحقق',()=>load(date)));status.textContent='لم تتطابق صلاحية الحساب مع الخدمة.';return false;}data=result;selectedDate=data.date;status.textContent=(typeof message==='function'?message(result):message)||('تم التحقق من صلاحية '+(data.role==='admin'?'الإدارة':'المعلم')+' والمدرسة.');render(draft);return true;}
+  catch(e){if(n!==serial||!panel.isConnected)return;status.textContent=preserveDraft?'تعذر تحديث جاهزية التأمين؛ أعد المحاولة من زر التحديث.':errors[e.message]||'تعذر تحميل الخدمة.';if(!data){body.replaceChildren(action('إعادة المحاولة',()=>load(date)));}}
  }
- await load(nextSchoolDate());
+ await load(context.initialDate||nextSchoolDate());
  const timer=setInterval(async()=>{if(!panel.isConnected){clearInterval(timer);return;}if(busy||data?.role!=='teacher'||!inboxHost?.isConnected||!selectedDate)return;const n=serial;try{const x=await rpc({action:'day',date:selectedDate});if(!busy&&panel.isConnected&&n===serial)renderInbox(x.due_notifications||[]);}catch{}},60000);
 }
 
@@ -680,7 +774,7 @@ async function fieldReport(root,school,initialDate=null,initialDuty=null,demo=nu
    let selected=matches.find(s=>s.source_school_id==="5e196ab7-11e4-46d0-9957-e1ccc4b8c498")||matches[0];
    const chooseSchool=el("select");chooseSchool.setAttribute("aria-label","المدرسة");for(const [i,s] of matches.entries()){const o=el("option",s.source_school_id==="5e196ab7-11e4-46d0-9957-e1ccc4b8c498"?sourceName:"مدرسة مرتبطة "+(i+1));o.value=s.source_school_id;chooseSchool.append(o);}chooseSchool.value=selected.source_school_id;
    function bind(s){school=s;const name=s.source_school_id==="5e196ab7-11e4-46d0-9957-e1ccc4b8c498"?sourceName:chooseSchool.selectedOptions[0].textContent;status.textContent="تم التحقق من الحساب والمدرسة — "+(s.can_edit?"الإدارة":"المعلم");
-     tabs.replaceChildren();if(matches.length>1)tabs.append(chooseSchool);const entries=[["weekly","الجدول الأسبوعي",p=>tsLiveIdentityTest(p,s.source_school_id,name,options.logoUrl||"",options.principalName||"","boys")],["supervision","الإشراف اليومي",p=>tsSupervisionPanel27(p,s.source_school_id,name,"boys")],["report","التقرير الميداني والتنبيهات",p=>fieldReport(p,s)],["waiting","تأمين حصص الانتظار",p=>tsOpsPanel27(p,s.source_school_id,name,"boys","waiting")],["absence","الغياب والاستئذان",p=>tsOpsPanel27(p,s.source_school_id,name,"boys","request")]];
+     tabs.replaceChildren();if(matches.length>1)tabs.append(chooseSchool);const entries=[["weekly","الجدول الأسبوعي",p=>tsLiveIdentityTest(p,s.source_school_id,name,options.logoUrl||"",options.principalName||"","boys")],["supervision","الإشراف اليومي",p=>tsSupervisionPanel27(p,s.source_school_id,name,"boys")],["report","التقرير الميداني والتنبيهات",p=>fieldReport(p,s)],["waiting","تأمين حصص الانتظار",p=>tsOpsPanel27(p,s.source_school_id,name,"boys","waiting",{initialDate:options.initialDate})],["absence","الغياب والاستئذان",p=>tsOpsPanel27(p,s.source_school_id,name,"boys","request")]];
      if(s.can_edit)entries.push(["timing","توقيت الحصص",p=>tsBellSettings27(p,s.source_school_id,name)]);
      if(options.openOriginal)tabs.append(button("الجدول الحالي المرتبط بالتحضير",options.openOriginal));
      const buttons=entries.map(([key,title,fn])=>{const b=button(title,()=>show(b,fn));tabs.append(b);return b;});
@@ -699,7 +793,7 @@ function mountNotice(host,db,opts={}){
  const wrap=el("div");wrap.id="t360-live-notice-v2";wrap.className="t360LiveNoticeWrap";
  const trigger=button("تنبيهات LIVE",()=>{details.hidden=!details.hidden;if(!details.hidden)void refresh();});
  trigger.setAttribute("aria-expanded","false");trigger.addEventListener("click",()=>trigger.setAttribute("aria-expanded",String(!details.hidden)));
- const details=el("div");details.className="t360LiveNoticeDetails";details.hidden=true;wrap.append(trigger,details);host.append(wrap);
+ const details=el("div");details.className="t360LiveNoticeDetails";details.hidden=true;const coverAlert=tlCoverAlertHost();wrap.append(trigger,details,coverAlert);host.append(wrap);
  let pending=false,closed=false;
  const current=()=>!closed&&wrap.isConnected&&opts.isCurrent?.()===true;
  async function call(service,token,payload){
@@ -721,6 +815,7 @@ function mountNotice(host,db,opts={}){
    const ops=r[0].status==="fulfilled"&&r[0].value.ok===true?r[0].value.data:null;
    const second=r[1].status==="fulfilled"&&r[1].value.ok===true?r[1].value.data:null;
    const rows=admin?[["طلبات بانتظار المراجعة",ops?((ops.pending_dates||[]).reduce((n,x)=>n+Number(x.count||0),0)):null,"absence"],["تنبيهات التقرير المفتوحة",second?second.filter(x=>x.status!=="resolved").length:null,"report"]]:[["إشعارات الانتظار",ops?(ops.due_notifications||[]).length:null,"waiting"],["تكليفات الإشراف غير المؤكدة",second?(second.duties||[]).filter(x=>x.status==="assigned"&&!x.acknowledged_at).length:null,"supervision"]];
+   if(!admin&&ops){try{const result=await tlCoverAlertRead(db,id,'teacher360-live/operations',opts.ownerId,ops);if(!current())return;tlCoverAlertDraw(coverAlert,result,date=>opts.onOpen?.('waiting',date));}catch{if(current())tlCoverAlertDraw(coverAlert,{rows:[],partial:true},()=>{});}}else{coverAlert.hidden=true;coverAlert.replaceChildren();}
    const total=rows.reduce((n,x)=>n+(x[1]||0),0),unknown=rows.some(x=>x[1]===null);
    trigger.textContent="🔔 تنبيهات LIVE"+(total?" ("+total+")":unknown?" (—)":"");trigger.classList.toggle("t360LiveHasAlert",total>0);
    details.replaceChildren();

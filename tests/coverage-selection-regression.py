@@ -97,6 +97,7 @@ with sync_playwright() as p:
         page.evaluate("role='teacher'; start()")
         expect(direct).to_have_count(0)
         page.evaluate("register=true; role='admin'; start()")
+        page.get_by_role("button",name="عرض التأمينات",exact=True).click()
         register=page.locator(".tl-cover-register-v2")
         expect(register).to_be_visible()
         assert register.locator("th").all_text_contents()==["الحصة","الصف","المادة","المعلم المؤمّن","التوقيع"]
@@ -109,6 +110,7 @@ with sync_playwright() as p:
         expect(sign).to_have_count(0)
         assert page.evaluate("calls.filter(c=>c.action==='sign_cover').length")==1
         page.evaluate("role='admin'; start()")
+        page.get_by_role("button",name="عرض التأمينات",exact=True).click()
         expect(register).to_contain_text("تم توقيع الاستلام")
         assert not errors, (filename,errors)
         page.close()
