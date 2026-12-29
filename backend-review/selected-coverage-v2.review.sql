@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS tl.cover_receipt_signatures_v2 (
 ALTER TABLE tl.cover_receipt_signatures_v2 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON tl.cover_receipt_signatures_v2 FROM public,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.tl_ops_sign_cover_v2(p_platform_id uuid,p_source_school_id uuid,p_external_user_id uuid,p_role text,p_assignment_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE v_school uuid; v_self uuid; v_signed timestamptz;
 BEGIN
  IF p_role IS DISTINCT FROM 'teacher' THEN RAISE EXCEPTION 'OPS_DENIED'; END IF;
@@ -145,13 +145,13 @@ BEGIN
  SELECT signed_at INTO STRICT v_signed FROM tl.cover_receipt_signatures_v2 WHERE assignment_id=p_assignment_id AND signer_staff_id=v_self;
  RETURN jsonb_build_object('assignment_id',p_assignment_id,'signed_at',v_signed);
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.tl_ops_sign_cover_v2(uuid,uuid,uuid,text,uuid) FROM public,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.tl_ops_sign_cover_v2(uuid,uuid,uuid,text,uuid) TO service_role;
 
 -- Reuse the existing scoped day API; return signatures only for assignments it already authorizes.
 CREATE OR REPLACE FUNCTION public.tl_ops_day_selected_v2(p_platform_id uuid,p_source_school_id uuid,p_external_user_id uuid,p_role text,p_date date)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE v_day jsonb; v_signatures jsonb;
 BEGIN
  v_day:=public.tl_ops_day(p_platform_id,p_source_school_id,p_external_user_id,p_role,p_date);
@@ -165,7 +165,7 @@ BEGIN
  );
  RETURN v_day || jsonb_build_object('coverage_signing_ready',true,'coverage_signatures',v_signatures);
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.tl_ops_day_selected_v2(uuid,uuid,uuid,text,date) FROM public,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.tl_ops_day_selected_v2(uuid,uuid,uuid,text,date) TO service_role;
 
