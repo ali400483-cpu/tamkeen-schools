@@ -344,7 +344,125 @@ window.TamkeenCharterV1={mount,status,badge,decorateState,homeNotice};
 @media(max-width:600px){.tsws-section{padding:10px}.tsws-form{padding:10px}.tsws-fields{grid-template-columns:1fr}.tsws-tools input,.tsws-tools select{max-width:none;flex:1 1 42%}.tsws-tools button{flex:1 1 42%}}
 @media print{body.tsws-printing *{visibility:hidden!important}body.tsws-printing .tsws-print-target,body.tsws-printing .tsws-print-target *{visibility:visible!important}body.tsws-printing .tsws-print-target{position:absolute!important;inset:0!important;width:100%!important;max-width:none!important;overflow:visible!important;background:#fff!important;padding:12px!important;margin:0!important}body.tsws-printing .tsws-print-target .tsws-print-sign{break-inside:avoid}body.tsws-printing .tsws-print-target h1{text-align:center}}
 
-</style><style>.ts434-box{border:1px solid #d9e5e0;background:#fcfdfc;border-radius:13px;padding:14px;margin:12px 0}.ts434-tools{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:8px 0}.ts434-tools .ts434-current{background:#176b54!important;color:white!important}.ts434-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:9px;margin:10px 0}.ts434-field{display:flex;flex-direction:column;gap:4px;font-weight:600}.ts434-field input[type=checkbox]{width:auto;align-self:flex-start}.ts434-status{min-height:1.3em;color:#176b54}.ts434-error{color:#9c3c2c!important;background:#fff5ee;padding:8px;border-radius:8px}.ts434-box h3{margin:5px 0 10px}.ts434-box input[type=file]{margin:7px 0}.ts434-box button{margin:3px}.ts434-box table{min-width:600px}.ts434-box .tsws-form table{min-width:0}@media(max-width:600px){.ts434-fields{grid-template-columns:1fr}.ts434-tools button{flex:1 1 45%}.ts434-box{padding:10px}}</style></head><body><header><div class="school-brand"><img id="brandLogo" class="school-logo" hidden alt="شعار المدرسة" referrerpolicy="no-referrer"><div><h1 id="brandTitle">منظومة تمكين التعليمية والإدارية المتكاملة</h1><div id="brandSubtitle">بوابة الدخول الموحد متعددة المدارس</div></div></div></header><main><p id="message" role="status"></p><section id="login"><h2>تسجيل الدخول</h2><form id="loginForm"><label for="email">البريد الإلكتروني</label><input id="email" type="email" required autocomplete="username"><label for="password">كلمة المرور</label><input id="password" type="password" required autocomplete="current-password"><button type="submit">دخول</button></form><button type="button" class="secondary" id="forgotPassword" style="width:100%;margin:12px 0 0">نسيت كلمة المرور؟</button></section><section id="recoveryPanel" hidden style="max-width:450px;margin:40px auto"><h2>تعيين كلمة مرور جديدة</h2><form id="recoveryForm"><label for="newPassword">كلمة المرور الجديدة</label><input id="newPassword" type="password" minlength="8" required autocomplete="new-password"><label for="confirmPassword">تأكيد كلمة المرور</label><input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"><button type="submit">حفظ كلمة المرور</button></form></section><div id="dashboard" hidden><div class="toolbar"><h2 id="welcome">الإدارة المركزية</h2><div><button type="button" id="centralPasswordButton" class="secondary">تغيير كلمة المرور</button><button id="logout" class="secondary">تسجيل الخروج</button></div></div>
+</style><style>.ts434-box{border:1px solid #d9e5e0;background:#fcfdfc;border-radius:13px;padding:14px;margin:12px 0}.ts434-tools{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:8px 0}.ts434-tools .ts434-current{background:#176b54!important;color:white!important}.ts434-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:9px;margin:10px 0}.ts434-field{display:flex;flex-direction:column;gap:4px;font-weight:600}.ts434-field input[type=checkbox]{width:auto;align-self:flex-start}.ts434-status{min-height:1.3em;color:#176b54}.ts434-error{color:#9c3c2c!important;background:#fff5ee;padding:8px;border-radius:8px}.ts434-box h3{margin:5px 0 10px}.ts434-box input[type=file]{margin:7px 0}.ts434-box button{margin:3px}.ts434-box table{min-width:600px}.ts434-box .tsws-form table{min-width:0}@media(max-width:600px){.ts434-fields{grid-template-columns:1fr}.ts434-tools button{flex:1 1 45%}.ts434-box{padding:10px}}</style><script id="tamkeen-observatory-v1">
+(() => {
+'use strict';
+const DOMAINS=[
+ ['daily','الإدارة والتشغيل اليومي','#195747'],
+ ['learning','التعليم ونواتج التعلم','#276c83'],
+ ['quality','التخطيط والجودة','#856427'],
+ ['professional','الأداء والتطوير المهني','#73518b'],
+ ['environment','البيئة المدرسية','#46724c'],
+ ['commitment','الالتزام والمسؤوليات','#954f45']
+];
+const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+const norm=v=>String(v??'').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').toLowerCase().trim();
+function domainFor(name){
+ const s=norm(name);
+ if(/توقيت الحصص|جدول|الانتظار|الغياب|الاستئذان|الاشراف اليومي|التقرير الميداني|العمليات اليومية|تجهيز المدرسة|حسابات|الموظف|الاقسام|التقويم الدراسي|نظام نور/.test(s))return 'daily';
+ if(/ميثاق|السلوك الوظيفي|تكليف|التوقيع|المسؤوليات|محاضر الاجتماعات|محاضري/.test(s))return 'commitment';
+ if(/بيئة|شريكنا|ولي الامر|انشطة|مسابقات|مبادرات|نجم الاسبوع|التكريم|المشاركات/.test(s))return 'environment';
+ if(/التقويم التربوي|التطوير المهني|الاداء المهني|ملف(?:ات)? الانجاز|الزيارات|المعلمة الداعمة|المعلم الداعم/.test(s))return 'professional';
+ if(/الخطة التشغيلية|الخطط|الخطة الاسبوعية|موشرات الاداء|مؤشرات الاداء|مؤشرات المدرسة|التقرير الاداري|وثائق|مرفقات|شواهد|الجودة|توزيع المنهج|تنفيذ المنهج/.test(s))return 'quality';
+ if(/تعليم|تحضير|المكتبة|الحصص التفاعلية|الاختبار|اجتاز|طالب|الواجبات|الدرس|المنصة|الرصد الاسبوعي/.test(s))return 'learning';
+ return 'daily';
+}
+function config(groups,entries){
+ const buckets=new Map(DOMAINS.map(([key,title,color])=>[key,{key,title,color,items:[]}]));
+ const seen=new Set();
+ const append=(icon,label,aliases)=>{
+   const item=aliases.map(a=>entries.find(e=>e.name===a)).find(Boolean);
+   if(!item||seen.has(item.name))return;
+   seen.add(item.name);buckets.get(domainFor(label)).items.push([icon,label,[item.name]]);
+ };
+ for(const g of groups)for(const item of g.items)append(...item);
+ for(const e of entries)if(!seen.has(e.name))append('◇',e.name,[e.name]);
+ return [...buckets.values()];
+}
+function styles(){
+ if(document.getElementById('obs360-v1-css'))return;
+ const s=node('style');s.id='obs360-v1-css';s.textContent=
+ '.obs360-head{margin:10px 0 8px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.obs360-head h2{margin:0!important;color:#194f43!important;font-size:21px!important}.obs360-head input{flex:1;max-width:320px;min-width:min(100%,200px);margin:0!important;padding:10px 12px!important;background:#fff;border:1px solid #c8d9d1;border-radius:9px;color:#18372e}'+
+ '.obs360-groups{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 15px;align-items:start}.obs360-domain{min-width:0;border:1px solid #d5e2db;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 1px 4px #183a2910}.obs360-domain[data-domain=daily]{grid-column:1/-1}.obs360-domain>summary{cursor:pointer;padding:13px 14px!important;display:flex!important;align-items:center;justify-content:space-between;gap:10px;background:var(--obs-accent);color:#fff!important;list-style:none;font-weight:750;font-size:16px;line-height:1.55;min-height:46px;box-sizing:border-box}.obs360-domain>summary::-webkit-details-marker{display:none}.obs360-domain>summary:after{content:"▸";margin-inline-start:3px;font-size:17px}.obs360-domain[open]>summary:after{content:"▾"}.obs360-count{margin-inline-start:auto;color:#fff;background:#ffffff21;border:1px solid #ffffff45;border-radius:999px;padding:2px 8px;font-size:12px;white-space:nowrap}'+
+ '.obs360-list{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:7px;padding:9px!important;box-sizing:border-box}.obs360-domain[data-domain=daily] .obs360-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr))}.obs360-list>button{width:100%;min-width:0;min-height:54px!important;display:flex!important;align-items:center;gap:8px;text-align:start!important;border:1px solid #d7e2db!important;border-radius:8px!important;background:#f3f8f5!important;color:#18392d!important;padding:8px 10px!important;font:inherit;cursor:pointer;box-shadow:none!important;margin:0!important}.obs360-list>button:hover{background:#e6f0ea!important}.obs360-list>button strong{color:#18392d!important;font-size:14px!important;line-height:1.5;flex:1;min-width:0;overflow-wrap:anywhere}.obs360-list>button small{color:#426252!important;font-size:11px!important}.obs360-list>button>span:first-child{color:#245b49!important;background:#fff!important;border-radius:8px;min-width:30px;width:30px;height:30px;display:grid;place-items:center;font-size:19px;flex-shrink:0}.obs360-list .obs360-empty{grid-column:1/-1;margin:6px;color:#5c7067;font-size:13px}.obs360-domain:not([open])>.obs360-list{display:none!important}.obs360-filtered{display:none!important}.obs360-inactive{border:1px solid #d5e2db;border-radius:10px;padding:9px;background:#f8faf9;margin-top:8px}.obs360-inactive:not([open])>.obs360-list{display:none!important}.obs360-inactive>summary{cursor:pointer;font-weight:700;color:#496054;line-height:1.7}.obs360-inactive [disabled],.obs360-inactive .leadPending1594{opacity:.75;cursor:default}.obs360-empty[hidden],.obs360-domain[hidden],.obs360-inactive[hidden]{display:none!important}'+
+ '.obs360-alerts{margin:12px 0;border:1px solid #d7e3da;border-radius:12px;background:#fbfcfb;padding:11px 13px;box-sizing:border-box}.obs360-alerts h3,.obs360-metricheading{margin:0 0 8px!important;color:#254d40!important;font-size:16px!important}.obs360-alertgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px}.obs360-alert{min-width:0;background:#fff!important;border:1px solid #d5e2db!important;border-inline-start:4px solid #668276!important;border-radius:8px!important;color:#2a493e!important;text-align:start!important;padding:9px 11px!important;margin:0!important;font:inherit;display:flex;flex-direction:column;gap:3px;min-height:72px;box-shadow:none!important}.obs360-alert[data-level=urgent]{border-inline-start-color:#ae493c!important;background:#fff5f2!important}.obs360-alert[data-level=attention]{border-inline-start-color:#ba8531!important;background:#fffbf1!important}.obs360-alert strong{font-size:19px;color:#234f40}.obs360-alert[data-level=urgent] strong{color:#9b382d}.obs360-alert small{font-size:12px;color:#536c60}.obs360-alert span{font-size:13px;font-weight:700}.obs360-metricheading{font-weight:750;margin-top:12px!important}.obs360-note{color:#5b7067;font-size:12px;margin:4px 0 10px}.obs360-emptytext{color:#5b7067;font-size:13px;margin:5px 0}'+
+ '@media(max-width:650px){.obs360-groups{grid-template-columns:1fr}.obs360-domain[data-domain=daily]{grid-column:auto}.obs360-list,.obs360-domain[data-domain=daily] .obs360-list{grid-template-columns:repeat(2,minmax(0,1fr))}.obs360-list>button{padding:7px!important;gap:5px}.obs360-list>button>span:first-child{width:25px;min-width:25px;height:25px;font-size:15px}.obs360-list>button small{display:none}.obs360-head input{max-width:none;width:100%}}@media(max-width:355px){.obs360-list,.obs360-domain[data-domain=daily] .obs360-list{grid-template-columns:1fr}}';
+ document.head.append(s);
+}
+function group(grid,def){
+ const d=node('details',undefined,'obs360-domain');d.dataset.domain=def.key;d.style.setProperty('--obs-accent',def.color);d.open=def.key==='daily';
+ const summary=node('summary');summary.append(node('span',def.title),node('span','0 خدمة','obs360-count'));
+ const list=node('div',undefined,'obs360-list');const empty=node('p','لا توجد خدمات مفعلة في هذا المجال','obs360-empty');list.append(empty);d.append(summary,list);grid.append(d);return {section:d,list};
+}
+function labelOf(n){return n.getAttribute('aria-label')||n.querySelector('strong')?.textContent||n.textContent||''}
+function noticeSearch(grid,inactive){
+ styles();const toolbar=node('div',undefined,'obs360-head');const h=node('h2','مجالات العمل والخدمات');const search=node('input');search.type='search';search.placeholder='بحث في جميع الخدمات…';search.setAttribute('aria-label','بحث في خدمات المرصد');toolbar.append(h,search);grid.before(toolbar);
+ const domains=[...grid.querySelectorAll(':scope > .obs360-domain')];const original=new Map();let wasSearching=false;
+ const blank=node('p','لا توجد خدمات مطابقة.','obs360-emptytext');blank.hidden=true;grid.after(blank);
+ function setText(e,s){if(e&&e.textContent!==s)e.textContent=s}
+ function refresh(){
+  if(!grid.isConnected)return;
+  const q=norm(search.value),searching=!!q;
+  if(searching&&!wasSearching){for(const d of [...domains,...(inactive?[inactive]:[])])original.set(d,d.open)}
+  let matches=0;
+  for(const d of domains){
+   const list=d.querySelector('.obs360-list'),rows=[...list.children].filter(x=>x.matches('button,.leadPending1594'));
+   const title=d.querySelector('summary span')?.textContent||'';
+   let active=0,shown=0;
+   for(const row of rows){if(!row.disabled&&!row.classList.contains('leadPending1594'))active++;const hit=!q||norm(title+' '+labelOf(row)).includes(q);row.classList.toggle('obs360-filtered',!hit);if(hit)shown++}
+   setText(d.querySelector('.obs360-count'),active+' خدمة');const empty=list.querySelector('.obs360-empty');if(empty){empty.hidden=rows.length>0;setText(empty,'لا توجد خدمات مفعلة في هذا المجال')}
+   d.hidden=searching&&!shown;if(searching&&shown)d.open=true;else if(!searching&&wasSearching)d.open=original.get(d)===true;matches+=shown;
+  }
+  if(inactive){
+   const list=inactive.querySelector('.obs360-list,.qlead-list'),rows=list?[...list.children].filter(x=>x.matches('button,.leadPending1594')):[];let shown=0;
+   for(const row of rows){const hit=!q||norm(labelOf(row)).includes(q);row.classList.toggle('obs360-filtered',!hit);if(hit)shown++}
+   inactive.hidden=searching?!shown:!rows.length;if(searching&&shown)inactive.open=true;else if(!searching&&wasSearching)inactive.open=original.get(inactive)===true;
+   setText(inactive.querySelector('summary'),'الخدمات غير المفعلة أو غير المتاحة ('+rows.length+')');matches+=shown;
+  }
+  blank.hidden=!searching||matches>0;wasSearching=searching;
+ }
+ search.addEventListener('input',refresh);const observer=new MutationObserver(refresh);observer.observe(grid,{subtree:true,childList:true});if(inactive)observer.observe(inactive,{subtree:true,childList:true});
+ const cleanup=new MutationObserver(()=>{if(!grid.isConnected){observer.disconnect();cleanup.disconnect()}});cleanup.observe(document.body,{childList:true,subtree:true});refresh();return toolbar;
+}
+function alertPanel(before,specs,watch){
+ if(!specs.length)return null;styles();
+ const wrap=node('section',undefined,'obs360-alerts');wrap.append(node('h3','متابعة تحتاج إلى إجراء'));
+ const cards=node('div',undefined,'obs360-alertgrid');wrap.append(cards);before.before(wrap);
+ const pairs=specs.map(spec=>{const b=node('button',undefined,'obs360-alert');b.type='button';const val=node('strong','جارٍ التحقق…'),hint=node('small',spec.hint||'عرض التفاصيل');b.append(node('span',spec.title),val,hint);b.addEventListener('click',spec.open);cards.append(b);return{spec,b,val,hint}});
+ let running=false;
+ const set=(p,result)=>{
+  const n=result?.value;const valid=Number.isInteger(n)&&n>=0;
+  const value=valid?String(n):result?.loading?'جارٍ التحقق…':'غير متاح';
+  if(p.val.textContent!==value)p.val.textContent=value;
+  const level=valid&&n>0?(result.level||'attention'):'neutral';if(p.b.dataset.level!==level)p.b.dataset.level=level;
+  const h=result?.detail||p.spec.hint||'عرض التفاصيل';if(p.hint.textContent!==h)p.hint.textContent=h;
+ };
+ const sync=()=>{if(wrap.isConnected)for(const p of pairs.filter(p=>!p.spec.load)){try{set(p,p.spec.read())}catch{set(p,null)}}};
+ async function refresh(){
+  if(!wrap.isConnected||running)return;running=true;sync();
+  await Promise.all(pairs.filter(p=>p.spec.load).map(async p=>{try{const result=await p.spec.load();if(wrap.isConnected)set(p,result)}catch{if(wrap.isConnected)set(p,null)}}));running=false;
+ }
+ const observer=watch?new MutationObserver(sync):null;observer?.observe(watch,{subtree:true,childList:true,attributes:true,characterData:true});
+ let timer=setInterval(()=>{if(!document.hidden)void refresh()},60000);
+ const cleanup=new MutationObserver(()=>{if(!wrap.isConnected){clearInterval(timer);observer?.disconnect();cleanup.disconnect()}});cleanup.observe(document.body,{childList:true,subtree:true});void refresh();return wrap;
+}
+function boys(root,open){
+ const old=root.querySelector(':scope > .leadGroups1594'),daily=root.querySelector(':scope > .t360DailyBarV2');if(!old||!daily)return;
+ const all=[...daily.querySelectorAll('.t360DailyCardV2'),...old.querySelectorAll('.leadItem1594')];if(!all.length)return;
+ const grid=node('div',undefined,'obs360-groups'),buckets=new Map(DOMAINS.map(([key,title,color])=>[key,group(grid,{key,title,color})]));
+ const inactive=node('details',undefined,'obs360-inactive');inactive.append(node('summary','الخدمات غير المفعلة أو غير المتاحة'));const list=node('div',undefined,'obs360-list');inactive.append(list);
+ old.before(grid);grid.after(inactive);
+ for(const item of all){const target=item.classList.contains('leadPending1594')||item.disabled?list:buckets.get(domainFor(labelOf(item))).list;target.append(item)}
+ daily.remove();old.remove();
+ const cumulative=root.querySelector(':scope > .grid.metrics');if(cumulative){grid.before(node('h3','مؤشرات السجلات التراكمية','obs360-metricheading'),cumulative)}
+ const main=root.querySelector(':scope > .leadMetrics1594');const before=main||cumulative||grid;
+ const host=document.getElementById('globalHomeBar');const read=key=>{const n=host?.querySelector('#t360-live-notice-v2'),v=n?.dataset[key];return {value:v!==undefined&&v!==''?Number(v):null,loading:!!n&&n.dataset.obsState==='loading'}};
+ alertPanel(before,[{title:'طلبات الغياب والاستئذان المعلقة',read:()=>read('obsPending'),open:()=>open('absence')},{title:'تنبيهات التقرير المفتوحة',read:()=>read('obsReport'),open:()=>open('report')}],host);
+ noticeSearch(grid,inactive);
+}
+window.TamkeenObservatoryV1=Object.freeze({domainFor,config,group,noticeSearch,alertPanel,boys,domains:DOMAINS});
+})();
+</script></head><body><header><div class="school-brand"><img id="brandLogo" class="school-logo" hidden alt="شعار المدرسة" referrerpolicy="no-referrer"><div><h1 id="brandTitle">منظومة تمكين التعليمية والإدارية المتكاملة</h1><div id="brandSubtitle">بوابة الدخول الموحد متعددة المدارس</div></div></div></header><main><p id="message" role="status"></p><section id="login"><h2>تسجيل الدخول</h2><form id="loginForm"><label for="email">البريد الإلكتروني</label><input id="email" type="email" required autocomplete="username"><label for="password">كلمة المرور</label><input id="password" type="password" required autocomplete="current-password"><button type="submit">دخول</button></form><button type="button" class="secondary" id="forgotPassword" style="width:100%;margin:12px 0 0">نسيت كلمة المرور؟</button></section><section id="recoveryPanel" hidden style="max-width:450px;margin:40px auto"><h2>تعيين كلمة مرور جديدة</h2><form id="recoveryForm"><label for="newPassword">كلمة المرور الجديدة</label><input id="newPassword" type="password" minlength="8" required autocomplete="new-password"><label for="confirmPassword">تأكيد كلمة المرور</label><input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"><button type="submit">حفظ كلمة المرور</button></form></section><div id="dashboard" hidden><div class="toolbar"><h2 id="welcome">الإدارة المركزية</h2><div><button type="button" id="centralPasswordButton" class="secondary">تغيير كلمة المرور</button><button id="logout" class="secondary">تسجيل الخروج</button></div></div>
 <section id="centralPasswordPanel" hidden aria-labelledby="centralPasswordTitle">
  <div class="toolbar"><h3 id="centralPasswordTitle">تغيير كلمة المرور لحساب الإدارة المركزية</h3><button type="button" id="centralPasswordClose" class="secondary">إغلاق</button></div>
  <form id="centralPasswordForm" style="max-width:520px">
@@ -1111,17 +1229,19 @@ function tsPolishHome30(shell,home,name,title=name){shell.classList.toggle('tl30
 function tsIsInactive30(item,state){
  return !!item.disabled||(!item.native&&/غير مفعلة|قيد التطوير|يحتاج رابط المدرسة|يتطلب ربطًا|يحتاج وحدة مستقلة/.test(state?.textContent||item.status||''));
 }
-function tsQodratLeadGroups(root,entries,{admin=false,girls=true}={}){
- const grid=el('div');grid.className=admin?'qlead-groups':'qlead-groups qteacher-groups';root.append(grid);
- const dormant=el('details');dormant.className='tl30-inactive';dormant.hidden=true;const summary=el('summary','الخدمات غير المفعلة');const inactiveList=el('div');inactiveList.className='qlead-list';dormant.append(summary,inactiveList);root.append(dormant);
+function tsQodratLeadGroups(root,entries,{admin=false,girls=true,observatory=false}={}){
+ const obs=observatory&&admin?window.TamkeenObservatoryV1:null;
+ const grid=el('div');grid.className=obs?'obs360-groups':admin?'qlead-groups':'qlead-groups qteacher-groups';root.append(grid);
+ const dormant=el('details');dormant.className=obs?'obs360-inactive':'tl30-inactive';dormant.hidden=true;const summary=el('summary','الخدمات غير المفعلة');const inactiveList=el('div');inactiveList.className=obs?'obs360-list':'qlead-list';dormant.append(summary,inactiveList);root.append(dormant);
  const nav=root.closest('.ts-shell')?.querySelector('.ts-nav');const used=new Set();const sections=[];
  function addGroup(group,isExtra=false){
+  if(obs){const result=obs.group(grid,group);sections.push(result);return result.list;}
   const section=el('section');section.className='qlead-group'+(group.daily?' tl30-daily':'')+(isExtra?' qlead-extra':'');section.style.setProperty('--qaccent',group.color);
   const h=el('header');h.append(el('h3',group.title),el('small',group.sub));section.append(h);
   const list=el('div');list.className='qlead-list';section.append(list);grid.append(section);sections.push({section,list});
   return list;
  }
- function refresh(){for(const {section,list} of sections)section.hidden=!list.querySelector('button');dormant.hidden=!inactiveList.childElementCount;summary.textContent='الخدمات غير المفعلة ('+inactiveList.childElementCount+')';}
+ function refresh(){if(obs)return;for(const {section,list} of sections)section.hidden=!list.querySelector('button');dormant.hidden=!inactiveList.childElementCount;summary.textContent='الخدمات غير المفعلة ('+inactiveList.childElementCount+')';}
  function addRow(list,item,icon,label){
    used.add(item.name);
    const row=button('',()=>{nav?.tl30Active?.(item.name);item.open();});row.className='qlead-item';row.type='button';row.dataset.service=item.name;
@@ -1131,16 +1251,16 @@ function tsQodratLeadGroups(root,entries,{admin=false,girls=true}={}){
    row.append(symbol,el('strong',label),state);row.setAttribute('aria-label',label);
    if(item.disabled){row.disabled=true;state.textContent=item.status||'غير مفعلة';}
    const anchor=document.createComment('service');list.append(row,anchor);
-   function place(){const inactive=tsIsInactive30(item,state);if(inactive&&row.parentNode!==inactiveList)inactiveList.append(row);else if(!inactive&&row.parentNode!==list)anchor.before(row);nav?.tl30Inactive?.(item.name,inactive);refresh();}
+   function place(){const inactive=tsIsInactive30(item,state)||!!(obs&&!item.native&&/جارٍ التحقق|تعذر التحقق/.test(state.textContent));if(inactive&&row.parentNode!==inactiveList)inactiveList.append(row);else if(!inactive&&row.parentNode!==list)anchor.before(row);nav?.tl30Inactive?.(item.name,inactive);refresh();}
    if(item.onState)item.onState(state);
    new MutationObserver(place).observe(state,{childList:true,characterData:true,subtree:true});place();
  }
- for(const group of tsSchoolLeadershipGroups432(girls,admin)){
+ for(const group of (obs?obs.config(tsSchoolLeadershipGroups432(girls,admin),entries):tsSchoolLeadershipGroups432(girls,admin))){
   const list=addGroup(group);
   for(const [icon,label,aliases] of group.items){const item=aliases.map(x=>entries.find(e=>e.name===x)).find(Boolean);if(!item||used.has(item.name))continue;addRow(list,item,icon,label);}
  }
  const extra=entries.filter(e=>!used.has(e.name));if(extra.length){const list=addGroup({title:'خدمات إضافية',sub:'الخدمات الخاصة بالمدرسة',color:'#526879'},true);for(const e of extra)addRow(list,e,'◇',e.name);}
- refresh();return grid;
+ refresh();if(obs)obs.noticeSearch(grid,dormant);return grid;
 }
 
 function tsQodratDayName(n){return ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'][Number(n)-1]||String(n??'—')}
@@ -2359,17 +2479,33 @@ function schoolManagementDashboard(root,m,school,enabled,token){
  async function all(t,cols,filter){let out=[];for(let i=0;;i+=500){let q=db.from(t).select(cols).eq('school_id',sid).order('id').range(i,i+499);if(filter)q=filter(q);const r=check(await q);out.push(...r);if(r.length<500)return out;}}
  function timetablePage(){page('الجدول الدراسي',p=>{if(m.role==='admin')p.append(button('إعداد توقيت الحصص',()=>page('إعداد توقيت الحصص',z=>tsBellSettings27(z,sid,school.name))));return tsLiveScheduleService(p,sid,school,q=>{if(m.role==='admin')q.append(button('إدارة وإضافة الحصص',()=>page('تجهيز الجدول الدراسي',z=>TSSetup434.mount(z,{...school,id:sid},false,'timetable'))));return tsQodratAdminTimetable(q,all,girls);});});}
  function fieldReportPage(){page('التقرير الميداني والتنبيهات',p=>window.TamkeenFieldReport?window.TamkeenFieldReport.mount(p,db,sid,school,true):p.append(el('p','تعذر تحميل واجهة التقرير الميداني.')));}
+
+ function observatoryAlerts(p){
+  const obs=window.TamkeenObservatoryV1,grid=p.querySelector(':scope > .qlead-metrics');if(!obs||m.role!=='admin'||!enabled.has('timetable')||!grid)return;
+  const watch=shell.tl33NotifyHost||p;
+  const field=key=>{const n=watch.querySelector('.tlf-home'),v=n?.dataset[key];return {value:n?.dataset.state==='ready'&&v!==undefined?Number(v):null,loading:!n||n.dataset.state==='loading'}};
+  const absence=services.find(([name])=>name==='الغياب والاستئذان');
+  const specs=[{title:'التنبيهات الميدانية العاجلة',read:()=>({...field('urgentCount'),level:'urgent'}),open:fieldReportPage},{title:'التنبيهات الميدانية المهمة',read:()=>field('importantCount'),open:fieldReportPage}];
+  if(absence)specs.unshift({title:'طلبات الغياب والاستئذان المعلقة',open:absence[1],load:async()=>{
+   if(token!==memberGeneration||!p.isConnected)return null;
+   const {data:auth,error}=await db.auth.getSession();if(error||!auth.session?.access_token||token!==memberGeneration||!p.isConnected)throw Error('AUTH_REQUIRED');
+   const r=await fetch('https://qorcescvkfhwgqgphzcj.supabase.co/functions/v1/tamkeen-live-operations',{method:'POST',headers:{Authorization:'Bearer '+auth.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({action:'day',date:null,source_school_id:sid}),cache:'no-store'});
+   const result=await r.json();if(!r.ok||result.ok!==true||result.source_school_id!==String(sid).toLowerCase()||result.data?.role!=='admin'||!Array.isArray(result.data.pending_dates)||token!==memberGeneration||!p.isConnected)throw Error('CONNECTION_FAILED');
+   const counts=result.data.pending_dates.map(x=>Number(x.count));if(counts.some(n=>!Number.isInteger(n)||n<0))throw Error('INVALID_DATA');return{value:counts.reduce((a,b)=>a+b,0)};
+  }});
+  obs.alertPanel(grid,specs,watch);
+ }
  function home(){page('لوحة مؤشرات المدرسة',async p=>{
   if(m.role==='admin'&&enabled.has('timetable')&&window.TamkeenFieldReport&&!shell.tl33NotifyHost)void window.TamkeenFieldReport.notice(p,db,sid,fieldReportPage).catch(()=>{});
   if(qodrat){
-   const n=seq;tsQodratLeadHero(p,school,'لوحة القيادة والإشراف المدرسي','الإدارة ومتابعة الأداء المدرسي');
+   const n=seq;tsQodratLeadHero(p,school,m.role==='admin'?'تمكين 360 — المرصد المدرسي الرقمي':'لوحة القيادة والإشراف المدرسي','الإدارة ومتابعة الأداء المدرسي');
    const grid=el('div');grid.className='qlead-metrics';p.append(grid);
    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh'}).format(new Date());
    const day=new Date(today+'T12:00:00Z').getUTCDay()+1;
    const metric=(label,work,action)=>{const c=el('section'),v=el('strong','…');c.append(el('small',label),v);if(action)c.append(button('التفاصيل',action));grid.append(c);Promise.resolve().then(work).then(value=>{if(n===seq&&token===memberGeneration&&v.isConnected)v.textContent=String(value??'—')}).catch(()=>{if(v.isConnected)v.textContent='غير متاح'})};
    async function tally(t,filters){let q=db.from(t).select('id',{count:'exact',head:true}).eq('school_id',sid);if(filters)q=filters(q);const r=await q;check(r);return r.count}
    metric('الفصول النشطة',()=>count('ts_classrooms'));metric('المعلمات النشطات',()=>count('ts_teachers','teacher'));metric('الطالبات النشطات',()=>count('ts_students'));
-   if(enabled.has('timetable'))metric('حصص اليوم',()=>tally('ts_timetable',q=>q.eq('day_of_week',day).eq('is_active',true)),timetablePage);
+   if(enabled.has('timetable'))metric('حصص الجدول الأسبوعي (اليوم)',()=>tally('ts_timetable',q=>q.eq('day_of_week',day).eq('is_active',true)),timetablePage);
    if(enabled.has('preparation'))metric('تحضيرات اليوم المنشورة',()=>tally('ts_preparations',q=>q.eq('lesson_date',today).eq('status','published')),monitoring);
    const pending=[];const entries=services.map(([name,fn,meta])=>{
     if(qodrat&&(name==='التكاليف'||name==='تكليفاتي الشخصية'||name==='السلوك الوظيفي'&&m.role==='admin'))return {name,open:fn,native:true};const spec=meta?.spec||tsLinkForName(name,true);const linked=!!spec&&(name!=='نتائج التقويم والتطوير المهني'||!enabled.has('evaluation'));
@@ -2386,17 +2522,17 @@ function schoolManagementDashboard(root,m,school,enabled,token){
    // The source leadership icons remain visible even when the independent school service is inactive.
    const referenceOnly=['الاختبارات الذكية','متابعة التحضير','المكتبة التعليمية','الوسائل التعليمية التفاعلية','الحصص التفاعلية','متابعة أعمال الطالبات','السلوك الوظيفي','تفعيل المنصة التعليمية','التقويم التربوي والتطوير المهني','لوحة مؤشرات الأداء المدرسي','التكاليف الإلكترونية','الأقسام والتخصصات','الموظفات والحسابات','تكليف رئيسات الأقسام','توزيع المنهج','إدارة التقويم الدراسي','الجدول الدراسي','إدارة صوت شريكنا','الخطط الأسبوعية المنشورة','متابعة نشر الخطط الأسبوعية','بوابة ولي الأمر','ملفات الإنجاز','كافة المبادرات','المسابقات التي تشرف عليها المعلمات','أثر التطوير المهني'];
    for(const group of tsQodratGroups)for(const [icon,label,aliases] of group.items){if(referenceOnly.includes(label)&&!aliases.some(a=>entries.some(e=>e.name===a)))entries.push({name:aliases[0],open:()=>{},native:false,disabled:true,status:label==='الموظفات والحسابات'&&m.role!=='admin'?'للإدارة فقط':'غير مفعلة'});}
-   tsQodratLeadGroups(p,entries,{admin:true});
+   tsQodratLeadGroups(p,entries,{admin:true,observatory:m.role==='admin'});
    if(pending.length)tsReadSchoolLinks(sid).then(links=>{if(n!==seq||token!==memberGeneration)return;pending.forEach(({spec,state})=>{const u=tsResolvedLink(spec,links);state.textContent=u?'رابط المدرسة':'يحتاج رابط المدرسة'})}).catch(()=>{if(n===seq)pending.forEach(x=>x.state.textContent='تعذر التحقق')});
-   const summary=el('div');summary.className='qlead-summary';p.append(summary);
+   const summary=el('div');summary.className='qlead-summary';const obsHead=p.querySelector(':scope > .obs360-head');if(obsHead)obsHead.before(summary);else p.append(summary);
    const card=(label,route,job)=>{const c=el('section'),v=el('strong','…');c.append(el('small',label),v,button('التفاصيل',route));summary.append(c);Promise.resolve().then(job).then(x=>{if(n===seq&&token===memberGeneration&&v.isConnected)v.textContent=String(x??'—')}).catch(()=>{if(v.isConnected)v.textContent='غير متاح'})};
    if(enabled.has('evaluation'))card('التقويمات المعتمدة',()=>page('التقويم التربوي',p=>evaluationPanel(p,m,null)),()=>tally('ts_ee_evaluations',q=>q.eq('status','approved')));
-   if(enabled.has('weekly_plan')){const dates=currentSchoolWeek();card('خطط الأسبوع المنشورة',()=>page('الخطط الأسبوعية المنشورة',p=>tsQodratAdminWeekly(p,all,school,true)),()=>tally('ts_preparations',q=>q.gte('lesson_date',dates[0]).lte('lesson_date',dates[6]).eq('status','published')))}
+   if(enabled.has('weekly_plan')){const dates=currentSchoolWeek();card('تحضيرات الأسبوع المنشورة',()=>page('الخطط الأسبوعية المنشورة',p=>tsQodratAdminWeekly(p,all,school,true)),()=>tally('ts_preparations',q=>q.gte('lesson_date',dates[0]).lte('lesson_date',dates[6]).eq('status','published')))}
    if(enabled.has('student_work'))card('سجلات متابعة الطالبات اليوم',workReport,()=>tally('ts_student_work',q=>q.eq('followup_date',today)));
    if(enabled.has('interactive')){const spec=tsLinkedServices.find(x=>x.key==='interactive');card('الحصص التفاعلية',()=>page(spec.name,p=>tsOpenLinkedService(p,m,school,spec)),async()=>{const links=await tsReadSchoolLinks(sid);return tsResolvedLink(spec,links)?'رابط المدرسة':'يحتاج إعداد الرابط'})}
-   return;
+   observatoryAlerts(p);return;
   }
-  const n=seq;tsQodratLeadHero(p,school,'لوحة القيادة والإشراف المدرسي','الإدارة ومتابعة الأداء المدرسي');const grid=el('div');grid.className='qlead-metrics';p.append(grid);for(const [label,t,role] of [[girls?'المعلمات':'المعلمون','ts_teachers','teacher'],[girls?'الطالبات':'الطلاب','ts_students'],['الفصول','ts_classrooms']]){const c=el('section'),v=el('strong','…');c.append(el('small',label),v);grid.append(c);count(t,role).then(x=>{if(v.isConnected)v.textContent=x??'—'}).catch(()=>{if(v.isConnected)v.textContent='غير متاح'});}const pending=[];const entries=services.map(([name,fn,meta])=>{const spec=meta?.spec||tsLinkForName(name,girls);if(spec&&!(name==='نتائج التقويم والتطوير المهني'&&enabled.has('evaluation')))return {name,open:fn,native:false,status:'جارٍ التحقق',onState:state=>pending.push({spec,state})};return {name,open:fn,native:true}});tsQodratLeadGroups(p,entries,{admin:true,girls});if(pending.length)tsReadSchoolLinks(sid).then(links=>{if(n!==seq||token!==memberGeneration)return;for(const {spec,state} of pending)state.textContent=tsResolvedLink(spec,links)?'رابط المدرسة':'يحتاج رابط المدرسة'}).catch(()=>{if(n===seq)for(const {state} of pending)state.textContent='تعذر التحقق'});});}
+  const n=seq;tsQodratLeadHero(p,school,m.role==='admin'?'تمكين 360 — المرصد المدرسي الرقمي':'لوحة القيادة والإشراف المدرسي','الإدارة ومتابعة الأداء المدرسي');const grid=el('div');grid.className='qlead-metrics';p.append(grid);for(const [label,t,role] of [[girls?'المعلمات':'المعلمون','ts_teachers','teacher'],[girls?'الطالبات':'الطلاب','ts_students'],['الفصول','ts_classrooms']]){const c=el('section'),v=el('strong','…');c.append(el('small',label),v);grid.append(c);count(t,role).then(x=>{if(v.isConnected)v.textContent=x??'—'}).catch(()=>{if(v.isConnected)v.textContent='غير متاح'});}const pending=[];const entries=services.map(([name,fn,meta])=>{const spec=meta?.spec||tsLinkForName(name,girls);if(spec&&!(name==='نتائج التقويم والتطوير المهني'&&enabled.has('evaluation')))return {name,open:fn,native:false,status:'جارٍ التحقق',onState:state=>pending.push({spec,state})};return {name,open:fn,native:true}});tsQodratLeadGroups(p,entries,{admin:true,girls,observatory:m.role==='admin'});observatoryAlerts(p);if(pending.length)tsReadSchoolLinks(sid).then(links=>{if(n!==seq||token!==memberGeneration)return;for(const {spec,state} of pending)state.textContent=tsResolvedLink(spec,links)?'رابط المدرسة':'يحتاج رابط المدرسة'}).catch(()=>{if(n===seq)for(const {state} of pending)state.textContent='تعذر التحقق'});});}
  function monitoring(){page('متابعة التحضير والنشر',async p=>{const date=el('input');date.type='date';date.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh'}).format(new Date());const mode=el('select'),teacher=el('select'),grade=el('select'),state=el('select'),result=el('div'),status=el('p');function opt(s,v,l){const o=el('option',l);o.value=v;s.append(o);}opt(mode,'day','يومي');opt(mode,'week','أسبوعي');opt(teacher,'','جميع المعلمين والمعلمات');opt(grade,'','جميع الصفوف والفصول');for(const [v,l] of [['','جميع الحالات'],['published','منشور'],['approved','معتمد غير منشور'],['draft','مسودة'],['none','لا يوجد تحضير']])opt(state,v,l);const controls=el('div');controls.className='fields';for(const [l,x] of [['التاريخ',date],['النطاق',mode],['المعلم / المعلمة',teacher],['الصف والفصل',grade],['الحالة',state]]){const c=el('div');c.append(el('label',l),x);controls.append(c);}const search=el('input');search.placeholder='بحث باسم المعلم أو المادة';const print=button('طباعة التقرير',()=>window.print());const tools=el('div');tools.className='monitor-tools';tools.append(button('تحديث',load),print,search);p.classList.add('monitor-report');p.append(controls,tools,status,result);let rows=[],serial=0;function draw(){const filtered=rows.filter(r=>(!teacher.value||r.tid===teacher.value)&&(!grade.value||r.cls===grade.value)&&(!search.value.trim()||(r.name+' '+r.subject).includes(search.value.trim())));const published=filtered.filter(r=>r.state==='published').length,approved=filtered.filter(r=>['approved','published'].includes(r.state)).length;result.replaceChildren();const g=el('div');g.className='smart-stats';for(const [l,v] of [['الحصص المجدولة',filtered.length],['التحضير المعتمد',approved],['المنشور',published],['لم ينشر',filtered.length-published],['نسبة النشر',filtered.length?Math.round(published/filtered.length*100)+'%':'—']]){const c=el('div');c.append(el('small',l),el('strong',String(v)));if(l==='نسبة النشر'&&filtered.length&&published===filtered.length)c.classList.add('monitor-complete');g.append(c);}result.append(el('h3','تقرير '+school.name+' — '+date.value+' — '+(mode.value==='week'?'أسبوعي':'يومي')),g);const summary=new Map();for(const r of filtered){const a=summary.get(r.tid)||[r.name,0,0];a[1]++;if(r.state==='published')a[2]++;summary.set(r.tid,a);}result.append(el('h3','ملخص المعلمين والمعلمات'));table(result,['الاسم','الحصص','نشر','لم ينشر','نسبة النشر'],[...summary.values()].map(a=>[...a,a[1]-a[2],Math.round(a[2]/a[1]*100)+'%']));result.append(el('h3','تفاصيل الحصص'));table(result,['التاريخ','الحصة','الاسم','المادة','الصف والفصل','الحالة'],filtered.filter(r=>!state.value||r.state===state.value).map(r=>[r.date,r.period,r.name,r.subject,r.cls,({published:'منشور',approved:'معتمد',draft:'مسودة',none:'لا يوجد تحضير'})[r.state]]));}async function load(){const n=++serial;status.textContent='جارٍ التحميل…';result.replaceChildren();try{const d=new Date(date.value+'T12:00:00Z');if(!Number.isFinite(+d))throw Error('اختر تاريخًا صحيحًا');const dates=[];if(mode.value==='week'){d.setUTCDate(d.getUTCDate()-d.getUTCDay());for(let i=0;i<5;i++){const x=new Date(d);x.setUTCDate(x.getUTCDate()+i);dates.push(x.toISOString().slice(0,10));}}else dates.push(date.value);const [tt,pp,teachers]=await Promise.all([all('ts_timetable','id,teacher_id,day_of_week,period_number,ts_subjects(name),ts_classrooms(stage,grade,section)',q=>q.eq('is_active',true)),all('ts_preparations','id,timetable_id,lesson_date,status',q=>q.gte('lesson_date',dates[0]).lte('lesson_date',dates.at(-1))),all('ts_teachers','id,full_name',q=>q.eq('is_active',true).eq('role','teacher'))]);if(n!==serial||!p.isConnected)return;const names=new Map(teachers.map(t=>[t.id,t.full_name])),states=new Map();for(const r of pp){const k=r.lesson_date+'|'+r.timetable_id;const rank={draft:1,approved:2,published:3};if((rank[r.status]||0)>(rank[states.get(k)]||0))states.set(k,r.status);}rows=dates.flatMap(dt=>tt.filter(t=>t.day_of_week===new Date(dt+'T12:00:00Z').getUTCDay()+1&&names.has(t.teacher_id)).map(t=>({date:dt,tid:t.teacher_id,name:names.get(t.teacher_id),period:t.period_number,subject:t.ts_subjects?.name||'—',cls:[t.ts_classrooms?.stage,t.ts_classrooms?.grade,t.ts_classrooms?.section].filter(Boolean).join(' / '),state:states.get(dt+'|'+t.id)||'none'})));const tv=teacher.value,gv=grade.value;teacher.replaceChildren();grade.replaceChildren();opt(teacher,'','جميع المعلمين والمعلمات');for(const t of teachers)opt(teacher,t.id,t.full_name);opt(grade,'','جميع الصفوف والفصول');for(const c of new Set(rows.map(r=>r.cls)))if(c)opt(grade,c,c);teacher.value=tv;grade.value=gv;if(teacher.selectedIndex<0)teacher.selectedIndex=0;if(grade.selectedIndex<0)grade.selectedIndex=0;status.textContent='المؤشرات وفق الجدول النشط الحالي؛ لا تستثني الإجازات تلقائيًا. النتائج وفق صلاحيات القراءة.';draw();}catch(e){if(n===serial){status.textContent='تعذر قراءة البيانات: '+(e.message||e);result.replaceChildren();}}}date.onchange=mode.onchange=load;teacher.onchange=grade.onchange=state.onchange=draw;search.oninput=draw;await load();});}
  function workReport(){page('تقارير متابعة أعمال الطلاب',async p=>{
  const controls=el('div'),status=el('p'),result=el('div');controls.className='fields';p.classList.add('monitor-report');p.append(controls,status,result);
