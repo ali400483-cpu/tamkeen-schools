@@ -1,0 +1,45 @@
+name: Smart coverage Edge integration
+on:
+  pull_request:
+    paths:
+      - 'backend-review/**'
+      - 'tests/coverage-*.sql'
+      - 'tests/coverage-edge-integration.mjs'
+      - 'tests/edge-fixtures/**'
+      - '.github/workflows/coverage-edge-integration.yml'
+jobs:
+  both-edge-paths:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic_only
+          POSTGRES_DB: coverage_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d coverage_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - name: Apply both proposed patches to sanitized Edge fixtures
+        run: |
+          set -euo pipefail
+          cp -R tests/edge-fixtures "$RUNNER_TEMP/coverage-edge"
+          cd "$RUNNER_TEMP/coverage-edge"
+          patch --batch --forward -p1 -i "$GITHUB_WORKSPACE/backend-review/tamkeen-live-operations.patch"
+          patch --batch --forward -p1 -i "$GITHUB_WORKSPACE/backend-review/teacher360-live-operations.patch"
+      - name: Prepare isolated PostgreSQL
+        run: |
+          set -euo pipefail
+          cat tests/coverage-db-fixture.sql backend-review/selected-coverage-v2.review.sql tests/coverage-edge-seed.sql | docker exec -i ${{ job.services.postgres.id }} psql -X --set=ON_ERROR_STOP=1 -U postgres -d coverage_fixture
+      - name: Exercise both Edge handlers against isolated PostgreSQL
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          EDGE_DIR="$RUNNER_TEMP/coverage-edge" node --experimental-strip-types tests/coverage-edge-integration.mjs
