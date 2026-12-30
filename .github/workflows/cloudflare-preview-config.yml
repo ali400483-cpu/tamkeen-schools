@@ -1,0 +1,22 @@
+name: Cloudflare preview static asset guard
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'wrangler.jsonc'
+      - '.assetsignore'
+      - 'index.html'
+      - 'tests/cloudflare-preview-config.test.mjs'
+      - '.github/workflows/cloudflare-preview-config.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check isolated static preview configuration and asset allowlist
+        run: node --test tests/cloudflare-preview-config.test.mjs

@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const source=html.match(/function tsEvidenceCharterDeepLinkV70\(m,school,enabled,search\)\{([\s\S]*?)\n\}/)?.[1];
+assert.ok(source,'route guard is present');
+const allows=new Function('m','school','enabled','search',source);
+const valid='?school=qodrat-national&open=ethics';
+const admin={school_id:'synthetic-school',role:'admin'},teacher={...admin,role:'teacher'};
+const school={slug:'qodrat-national',is_active:true};
+const enabled=new Set(['ethics']);
+test('admin and teacher can use the existing native enabled service',()=>{assert.equal(allows(admin,school,enabled,valid),true);assert.equal(allows(teacher,school,enabled,valid),true);});
+test('no route for missing membership, delegated roles or inactive school',()=>{for(const m of [null,{}, {...admin,school_id:''},{...admin,role:'supervisor'},{...admin,role:'staff'},{...admin,role:'deputy'}])assert.equal(allows(m,school,enabled,valid),false);assert.equal(allows(admin,{...school,is_active:false},enabled,valid),false);assert.equal(allows(admin,school,new Set(),valid),false);});
+test('wrong school, duplicates, or unrelated service stay on normal path',()=>{for(const q of ['', '?open=ethics','?school=ibn-roshd-jazan&open=ethics','?school=qodrat-national&open=library','?school=qodrat-national&open=ethics&open=other','?school=qodrat-national&school=ibn-roshd-jazan&open=ethics'])assert.equal(allows(admin,school,enabled,q),false,q);assert.equal(allows(admin,{...school,slug:'future-school'},enabled,'?school=future-school&open=ethics'),false);});
+test('existing authorized membership resolution and service callbacks remain',()=>{assert.ok(html.includes('memberships=memberships.filter(m=>m.school_id===permitted?.id)'));assert.ok(html.includes("if(m.role==='admin'&&tsEvidenceCharterDeepLinkV70(m,school,enabled,location.search))"));assert.ok(html.includes("const charter=services.find(([label])=>label===tsServiceLabel('السلوك الوظيفي',girls))"));assert.ok(html.includes("if(m.role==='teacher'&&tsEvidenceCharterDeepLinkV70(m,school,enabled,location.search)&&names.includes('السلوك الوظيفي'))"));assert.ok(html.includes("tsConsumeEvidenceCharterLinkV70();open('السلوك الوظيفي');return;"));assert.ok(html.includes("if(!names.includes(name))"));});
