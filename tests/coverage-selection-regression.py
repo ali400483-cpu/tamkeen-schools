@@ -1,4 +1,5 @@
 from pathlib import Path
+from itertools import product
 from playwright.sync_api import sync_playwright, expect
 
 # Synthetic requests only: no real credentials, schools, mutations or network.
@@ -9,6 +10,7 @@ fixture="""const el=(tag,label)=>{const e=document.createElement(tag);if(label!=
 const button=(label,fn)=>{const b=el('button',label);b.type='button';b.addEventListener('click',fn);return b};
 const today='2026-12-29';const nextSchoolDate=()=>today;
 const db={auth:{getSession:async()=>({data:{session:{access_token:'synthetic-only'}}})}};
+window.coveragePoll=null;window.setInterval=(fn,ms)=>{if(ms===60000)window.coveragePoll=fn;return 1};
 window.profiles=[{effective_from:'2026-12-01'}];window.manual=true;window.register=false;window.signed=false;window.failCover=false;window.calls=[];window.failSave=false;window.role='admin';
 window.fetch=async(url,opt)=>{
  const q=JSON.parse(opt.body);calls.push(q);
@@ -37,9 +39,9 @@ window.fetch=async(url,opt)=>{
   }else{
   if(q.action!=='day')throw Error('No real cover actions permitted in this regression');
   const date=q.date||today;data={today,date,role,term:{start_date:'2026-08-01',end_date:'2027-01-16'},instruction_day:true,timing_ready:profiles.some(x=>x.effective_from<=date),teachers:[{id:'t1',name:'معلم تجريبي'}],requests:[],assignments:[],pending_dates:[],assignment_dates:[],coverage_signing_ready:register,coverage_signatures:signed?{assignment1:'2026-12-29T07:30:00Z'}:{}};
-  if(register){const snap={period_no:4,subject:'رياضيات',classrooms:['فصل تجريبي']},assignment={id:'assignment1',teacher:'بديل ثان',status:'approved',coverage_type:'teaching',acknowledged_at:'2026-12-29T06:00:00Z'};
+  if(register){const snap={period_no:4,subject:'رياضيات',classrooms:['فصل تجريبي'],teacher:'المعلم الغائب تجريبي',lesson_start:'09:25',lesson_end:'10:05'},assignment={id:'assignment1',teacher:'بديل ثان',status:'approved',coverage_type:'teaching',acknowledged_at:'2026-12-29T06:00:00Z'};
    if(role==='admin')data.requests=[{id:'r1',status:'approved',teacher:'معلم تجريبي',type:'absence',date,affected:[{id:'af1',snapshot:snap,status:'covered',assignment,candidates:[]}]}];
-   else data.assignments=[{...assignment,snapshot:snap}];
+   else {data.assignments=[{...assignment,snapshot:snap}];data.assignment_dates=[{date,count:1}];}
   }
   }
  }
@@ -49,9 +51,9 @@ window.start=async()=>{const root=document.getElementById('content');root.replac
 
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
-    for filename in ["index.html","teacher360-live-v3.js"]:
+    for filename, viewport in product(["index.html","teacher360-live-v3.js"], [{"width":390,"height":844},{"width":1366,"height":900}]):
         source=Path(filename).read_text(encoding="utf-8")
-        page=browser.new_page(viewport={"width":390,"height":844})
+        page=browser.new_page(viewport=viewport)
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.on("dialog",lambda d:d.accept())
@@ -96,6 +98,20 @@ with sync_playwright() as p:
         expect(direct).to_be_enabled()
         page.evaluate("role='teacher'; start()")
         expect(direct).to_have_count(0)
+        personal=page.locator(".tl-cover-teacher-v3")
+        expect(personal).to_have_count(0)
+        # Incoming assignment is shown without navigating away or refreshing the whole page.
+        page.evaluate("register=true; coveragePoll()")
+        expect(personal).to_be_visible()
+        assert personal.locator("th").all_text_contents()==["الحصة","الصف","المادة","المعلم المؤمّن","التوقيع"]
+        assert personal.locator("tbody td").count()==5
+        expect(personal).to_contain_text("حسابي")
+        expect(personal).to_contain_text("رياضيات")
+        expect(personal).not_to_contain_text("المعلم الغائب تجريبي")
+        expect(personal.get_by_role("button",name="توقيع استلام التكليف",exact=True)).to_be_visible()
+        expect(page.get_by_role("button",name="انتظار 2026-12-29 (1)",exact=True)).to_be_visible()
+        assert personal.locator("tbody td").evaluate_all("(cells)=>cells.every(c=>!!c.dataset.label)")
+        expect(page.locator(".tl-cover-teacher-v3 tbody tr")).to_have_css("display", "grid" if viewport["width"]<700 else "table-row")
         page.evaluate("register=true; role='admin'; start()")
         register=page.locator(".tl-cover-register-v2")
         expect(register).to_be_visible()
@@ -113,4 +129,4 @@ with sync_playwright() as p:
         assert not errors, (filename,errors)
         page.close()
     browser.close()
-print("Smart coverage selection regression passed in both interfaces")
+print("Smart coverage selection, personal assignment refresh and responsive layout passed in both interfaces on mobile and desktop")
