@@ -25,7 +25,7 @@ window.fetch=async(url,opt)=>{
    const ready=profiles.some(x=>x.effective_from<=q.date);
    data={date:q.date,staff_id:q.staff_id,timing_ready:ready,selection_ready:manual,workload_ready:true,lessons:[
      {session_id:'elapsed1',period_no:1,subject:'رياضيات',classrooms:['فصل تجريبي'],lesson_start:'07:00',lesson_end:'07:40',affected:true,elapsed:true,candidates:[]},
-     {session_id:'active1',period_no:4,subject:'رياضيات',classrooms:['فصل تجريبي'],lesson_start:'09:25',lesson_end:'10:05',affected:true,elapsed:false,candidates:[{staff_id:'backup1',teacher:'بديل متاح تجريبي',exact_subject_match:true,department_match:true,weekly_lessons:20,daily_lessons:3,daily_cover:0,substitution_count:1,coverage_type:'teaching'},{staff_id:'backup2',teacher:'بديل ثان',weekly_lessons:18,daily_lessons:2,daily_cover:0}]},
+     {session_id:'active1',period_no:4,subject:'رياضيات',classrooms:['الأول متوسط / 2'],lesson_start:'09:25',lesson_end:'10:05',affected:true,elapsed:false,candidates:[{staff_id:'backup1',teacher:'بديل متاح تجريبي',exact_subject_match:true,department_match:true,weekly_lessons:20,daily_lessons:3,daily_cover:0,substitution_count:1,coverage_type:'teaching'},{staff_id:'backup2',teacher:'بديل ثان',weekly_lessons:18,daily_lessons:2,daily_cover:0}]},
      {session_id:'active2',period_no:4,subject:'علوم',classrooms:['فصل آخر'],affected:true,elapsed:false,candidates:[{staff_id:'backup1',teacher:'بديل متاح تجريبي',weekly_lessons:20,daily_lessons:3,daily_cover:0},{staff_id:'backup2',teacher:'بديل ثان',weekly_lessons:18,daily_lessons:2,daily_cover:0}]},
      {session_id:'active3',period_no:5,subject:'لغتي',classrooms:['فصل ثالث'],affected:true,elapsed:false,candidates:[]}
    ]};
@@ -37,7 +37,7 @@ window.fetch=async(url,opt)=>{
   }else{
   if(q.action!=='day')throw Error('No real cover actions permitted in this regression');
   const date=q.date||today;data={today,date,role,term:{start_date:'2026-08-01',end_date:'2027-01-16'},instruction_day:true,timing_ready:profiles.some(x=>x.effective_from<=date),teachers:[{id:'t1',name:'معلم تجريبي'}],requests:[],assignments:[],pending_dates:[],assignment_dates:[],coverage_signing_ready:register,coverage_signatures:signed?{assignment1:'2026-12-29T07:30:00Z'}:{}};
-  if(register){const snap={period_no:4,subject:'رياضيات',classrooms:['فصل تجريبي']},assignment={id:'assignment1',teacher:'بديل ثان',status:'approved',coverage_type:'teaching',acknowledged_at:'2026-12-29T06:00:00Z'};
+  if(register){const snap={period_no:4,subject:'رياضيات',classrooms:['الأول متوسط / 2']},assignment={id:'assignment1',teacher:'بديل ثان',status:'approved',coverage_type:'teaching',acknowledged_at:'2026-12-29T06:00:00Z'};
    if(role==='admin')data.requests=[{id:'r1',status:'approved',teacher:'معلم تجريبي',type:'absence',date,affected:[{id:'af1',snapshot:snap,status:'covered',assignment,candidates:[]}]}];
    else data.assignments=[{...assignment,snapshot:snap}];
   }
@@ -45,7 +45,7 @@ window.fetch=async(url,opt)=>{
  }
  return {ok:true,json:async()=>({ok:true,source_school_id:'school-test',data})};
 };
-window.start=async()=>{const root=document.getElementById('content');root.replaceChildren();await tsOpsPanel27(root,'school-test','مدرسة تجريبية','boys','waiting')};"""
+window.start=async()=>{const root=document.getElementById('content');root.replaceChildren();await tsOpsPanel27(root,'school-test','مدرسة تجريبية',window.schoolKind||'boys','waiting')};"""
 
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
@@ -65,7 +65,9 @@ with sync_playwright() as p:
         page.locator(".tsops27-fields select").nth(0).select_option("t1")
         table=page.locator(".tl-cover-table-v2")
         expect(table).to_be_visible()
-        assert table.locator("th").all_text_contents()==["الحصة","الصف","المادة","المعلم المؤمّن","التوقيع"]
+        assert table.locator("th").all_text_contents()==["اسم المعلم المؤمّن","الصف","الفصل","المادة","الحصة","التوقيع"]
+        assert table.locator("tbody tr").nth(1).locator("td").nth(1).inner_text()=="الأول متوسط"
+        assert table.locator("tbody tr").nth(1).locator("td").nth(2).inner_text()=="2"
         expect(table).to_contain_text("حصة منتهية")
         expect(table).to_contain_text("لا يوجد بديل")
         selects=table.locator("select")
@@ -99,9 +101,16 @@ with sync_playwright() as p:
         page.evaluate("register=true; role='admin'; start()")
         register=page.locator(".tl-cover-register-v2")
         expect(register).to_be_visible()
-        assert register.locator("th").all_text_contents()==["الحصة","الصف","المادة","المعلم المؤمّن","التوقيع"]
+        assert register.locator("th").all_text_contents()==["اسم المعلم المؤمّن","الصف","الفصل","المادة","الحصة","التوقيع"]
         expect(register).to_contain_text("اطلاع سابق — لم يوقّع")
         page.evaluate("role='teacher'; start()")
+        teacher_table=page.locator('.tl-cover-teacher-v3')
+        expect(teacher_table).to_be_visible()
+        assert teacher_table.locator('th').all_text_contents()==["اسم المعلم المؤمّن","الصف","الفصل","المادة","الحصة","التوقيع"]
+        assert teacher_table.locator('tbody tr').count()==1
+        expect(teacher_table.locator('tbody tr td').nth(0)).to_contain_text('بديل ثان')
+        assert teacher_table.locator('tbody tr td').nth(1).inner_text()=='الأول متوسط'
+        assert teacher_table.locator('tbody tr td').nth(2).inner_text()=='2'
         sign=page.get_by_role("button",name="توقيع استلام التكليف",exact=True)
         expect(sign).to_be_visible()
         sign.click()
@@ -110,6 +119,9 @@ with sync_playwright() as p:
         assert page.evaluate("calls.filter(c=>c.action==='sign_cover').length")==1
         page.evaluate("role='admin'; start()")
         expect(register).to_contain_text("تم توقيع الاستلام")
+        page.evaluate("window.schoolKind='girls'; role='teacher'; start()")
+        expect(teacher_table).to_be_visible()
+        assert teacher_table.locator("th").first.inner_text()=="اسم المعلمة المؤمّنة"
         assert not errors, (filename,errors)
         page.close()
     browser.close()
